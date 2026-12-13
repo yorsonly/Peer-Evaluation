@@ -16,8 +16,15 @@ public class SecurityConfig {
         http
             .csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()))
             .authorizeHttpRequests(authorize -> authorize
-                .requestMatchers("/api/health", "/api/auth/csrf", "/api/auth/mode", "/error").permitAll()
-                .requestMatchers("/api/dev/**").permitAll()
+                .requestMatchers(
+                    "/api/health",
+                    "/api/auth/csrf",
+                    "/api/auth/mode",
+                    "/api/dev/**",
+                    "/oauth2/**",
+                    "/login/**",
+                    "/error"
+                ).permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/instructor/**").hasAnyRole("ADMIN", "INSTRUCTOR")
                 .requestMatchers("/api/student/**").hasRole("STUDENT")
@@ -49,12 +56,8 @@ public class SecurityConfig {
             RosterOidcUserService rosterOidcUserService
     ) throws Exception {
         configureApiAuthorization(http);
-        http
-            .authorizeHttpRequests(authorize -> authorize
-                .requestMatchers("/oauth2/**", "/login/**").permitAll()
-            )
-            .oauth2Login(login -> login.userInfoEndpoint(userInfo ->
-                userInfo.oidcUserService(rosterOidcUserService)));
+        http.oauth2Login(login -> login.userInfoEndpoint(userInfo ->
+            userInfo.oidcUserService(rosterOidcUserService)));
         return http.build();
     }
 }
