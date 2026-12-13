@@ -11,25 +11,28 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 
 @Configuration
 public class SecurityConfig {
-    private static void configureApiAuthorization(HttpSecurity http) throws Exception {
+    private static void configureApiAuthorization(HttpSecurity http, boolean allowLocalDev) throws Exception {
         http
             .csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()))
-            .authorizeHttpRequests(authorize -> authorize
-                .requestMatchers(
+            .authorizeHttpRequests(authorize -> {
+                authorize.requestMatchers(
                     "/api/health",
                     "/api/auth/csrf",
                     "/api/auth/mode",
-                    "/api/dev/**",
                     "/oauth2/**",
                     "/login/**",
                     "/error"
-                ).permitAll()
-                .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                .requestMatchers("/api/instructor/**").hasAnyRole("ADMIN", "INSTRUCTOR")
-                .requestMatchers("/api/student/**").hasRole("STUDENT")
-                .requestMatchers("/api/auth/me").authenticated()
-                .anyRequest().denyAll()
-            )
+                ).permitAll();
+                if (allowLocalDev) {
+                    authorize.requestMatchers("/api/dev/**").permitAll();
+                }
+                authorize
+                    .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                    .requestMatchers("/api/instructor/**").hasAnyRole("ADMIN", "INSTRUCTOR")
+                    .requestMatchers("/api/student/**").hasRole("STUDENT")
+                    .requestMatchers("/api/auth/me").authenticated()
+                    .anyRequest().denyAll();
+            })
             .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
                 request -> request.getRequestURI().startsWith("/api/")
@@ -44,7 +47,7 @@ public class SecurityConfig {
     @Bean
     @Profile("local")
     SecurityFilterChain localSecurityFilterChain(HttpSecurity http) throws Exception {
-        configureApiAuthorization(http);
+        configureApiAuthorization(http, true);
         return http.build();
     }
 
@@ -54,7 +57,7 @@ public class SecurityConfig {
             HttpSecurity http,
             RosterOidcUserService rosterOidcUserService
     ) throws Exception {
-        configureApiAuthorization(http);
+        configureApiAuthorization(http, false);
         http.oauth2Login(login -> login.userInfoEndpoint(userInfo ->
             userInfo.oidcUserService(rosterOidcUserService)));
         return http.build();
