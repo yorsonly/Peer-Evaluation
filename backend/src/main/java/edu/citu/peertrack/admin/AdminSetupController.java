@@ -51,7 +51,7 @@ public class AdminSetupController {
         return jdbc.queryForList(
                 """
                 SELECT s.id, s.email, s.display_name, s.student_number, s.active,
-                       array_agg(DISTINCT ra.role ORDER BY ra.role) AS roles
+                       string_agg(DISTINCT ra.role, ',' ORDER BY ra.role) AS roles
                 FROM student s JOIN role_assignment ra ON ra.student_id = s.id
                 GROUP BY s.id ORDER BY s.display_name LIMIT 1000
                 """
