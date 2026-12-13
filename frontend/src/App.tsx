@@ -569,6 +569,7 @@ type AdminCycle = {
 };
 
 type AdminClass = { id: string; code: string; title: string; term_label: string; active: boolean };
+type AdminQuestion = { id: string; category: Category; position: number; wording: string };
 
 function AdminPanel({ account, onSignOut }: { account: Account; onSignOut: () => Promise<void> }) {
   const [classes, setClasses] = useState<AdminClass[]>([]);
@@ -620,6 +621,32 @@ function AdminPanel({ account, onSignOut }: { account: Account; onSignOut: () =>
     void load();
     return () => { disposed = true; };
   }, []);
+
+  useEffect(() => {
+    if (!selectedCycleId) {
+      setQuestions(Array.from({ length: 30 }, () => ""));
+      return;
+    }
+    let disposed = false;
+    async function loadSavedQuestions() {
+      try {
+        const saved = await api<AdminQuestion[]>(`/api/admin/cycles/${selectedCycleId}/questions`);
+        const next = Array.from({ length: 30 }, () => "");
+        for (const question of saved) {
+          const categoryIndex = categories.indexOf(question.category);
+          const index = categoryIndex * 10 + question.position - 1;
+          if (categoryIndex >= 0 && question.position >= 1 && question.position <= 10) {
+            next[index] = question.wording;
+          }
+        }
+        if (!disposed) setQuestions(next);
+      } catch (caught) {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Could not load saved questions.");
+      }
+    }
+    void loadSavedQuestions();
+    return () => { disposed = true; };
+  }, [selectedCycleId, selectedCycle?.status]);
 
   async function importRoster(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
