@@ -180,6 +180,8 @@ export default function App() {
 	const [registerName, setRegisterName] = useState("");
 	const [registerEmail, setRegisterEmail] = useState("");
 	const [registerPassword, setRegisterPassword] = useState("");
+	const [registerConfirmPassword, setRegisterConfirmPassword] = useState("");
+	const [registerPasswordError, setRegisterPasswordError] = useState("");
 	const [profileName, setProfileName] = useState("");
 	const [profileEmail, setProfileEmail] = useState("");
 	const [selectedId, setSelectedId] = useState(teammates[0].id);
@@ -409,8 +411,14 @@ export default function App() {
 
 	function handleRegister(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
+		if (registerPassword !== registerConfirmPassword) {
+			setRegisterPasswordError("Passwords do not match.");
+			return;
+		}
+		setRegisterPasswordError("");
 		signIn(registerName, registerEmail);
 		setRegisterPassword("");
+		setRegisterConfirmPassword("");
 	}
 
 	function handleProfileSave(event: FormEvent<HTMLFormElement>) {
@@ -712,12 +720,19 @@ export default function App() {
 										Password
 										<div className="password-field">
 											<input
+												aria-describedby={
+													registerPasswordError
+														? "register-password-error"
+														: undefined
+												}
+												aria-invalid={Boolean(registerPasswordError)}
 												autoComplete="new-password"
 												className="field-control"
 												minLength={8}
-												onChange={(event) =>
-													setRegisterPassword(event.target.value)
-												}
+												onChange={(event) => {
+													setRegisterPassword(event.target.value);
+													setRegisterPasswordError("");
+												}}
 												required
 												type={showPassword ? "text" : "password"}
 												value={registerPassword}
@@ -736,6 +751,48 @@ export default function App() {
 										</div>
 										<span className="field-help">At least 8 characters.</span>
 									</label>
+									<label className="field-label">
+										Confirm password
+										<div className="password-field">
+											<input
+												aria-describedby={
+													registerPasswordError
+														? "register-password-error"
+														: undefined
+												}
+												aria-invalid={Boolean(registerPasswordError)}
+												autoComplete="new-password"
+												className="field-control"
+												onChange={(event) => {
+													setRegisterConfirmPassword(event.target.value);
+													setRegisterPasswordError("");
+												}}
+												required
+												type={showPassword ? "text" : "password"}
+												value={registerConfirmPassword}
+											/>
+											<button
+												aria-label={
+													showPassword ? "Hide password" : "Show password"
+												}
+												aria-pressed={showPassword}
+												className="password-toggle"
+												onClick={() => setShowPassword((visible) => !visible)}
+												type="button"
+											>
+												<PasswordVisibilityIcon visible={showPassword} />
+											</button>
+										</div>
+									</label>
+									{registerPasswordError && (
+										<p
+											className="form-error"
+											id="register-password-error"
+											role="alert"
+										>
+											{registerPasswordError}
+										</p>
+									)}
 									{formError && <p className="form-error">{formError}</p>}
 									<button className="button primary full-width" type="submit">
 										Create account
