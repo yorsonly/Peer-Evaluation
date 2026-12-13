@@ -96,11 +96,6 @@ function statusLabel(status: string): string {
   return "Not started";
 }
 
-function toInputDate(value: Date): string {
-  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
 export default function App() {
   const [authMode, setAuthMode] = useState("local");
   const [account, setAccount] = useState<Account | null>(null);
@@ -640,7 +635,7 @@ function AdminPanel({ account, onSignOut }: { account: Account; onSignOut: () =>
         method: "POST",
         body: JSON.stringify(payload),
       });
-      setNotice(result.message + " Processed: " + result.processed + ".");
+      setNotice(`${result.message} Processed: ${result.processed}.`);
       await refreshAdminData();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Roster import failed.");
@@ -668,7 +663,7 @@ function AdminPanel({ account, onSignOut }: { account: Account; onSignOut: () =>
       await refreshAdminData();
       setSelectedCycleId(result.id);
       setQuestions(Array.from({ length: 30 }, () => ""));
-      setNotice(result.message + " Add the instructor-approved questions below.");
+      setNotice(`${result.message} Add the instructor-approved questions below.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create the cycle.");
     } finally {
