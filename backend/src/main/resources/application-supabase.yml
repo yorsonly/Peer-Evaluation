@@ -1,0 +1,51 @@
+spring:
+  datasource:
+    # Copy the server-side JDBC connection details from the PeerTrack Supabase project.
+    # The password and this URL belong only on the backend host's secret manager.
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${SPRING_DATASOURCE_MAX_POOL_SIZE:8}
+      minimum-idle: ${SPRING_DATASOURCE_MIN_IDLE:1}
+      connection-timeout: 10000
+      validation-timeout: 5000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  security:
+    oauth2:
+      client:
+        registration:
+          school:
+            provider: school
+            client-id: ${OIDC_CLIENT_ID}
+            client-secret: ${OIDC_CLIENT_SECRET}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope:
+              - openid
+              - profile
+              - email
+            client-name: CIT-U Institutional Login
+        provider:
+          school:
+            issuer-uri: ${OIDC_ISSUER_URI}
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true
+        http-only: true
+        same-site: lax
+
+peertrack:
+  auth:
+    mode: oidc
+    allowed-email-domains: ${PEERTRACK_ALLOWED_EMAIL_DOMAINS:}
+    require-email-verified: ${PEERTRACK_REQUIRE_EMAIL_VERIFIED:true}
+  bootstrap:
+    admin-email: ${PEERTRACK_BOOTSTRAP_ADMIN_EMAIL:}
