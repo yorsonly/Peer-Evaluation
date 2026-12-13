@@ -28,6 +28,7 @@ Prerequisites: Java 25, Node.js compatible with the Vite version in frontend/pac
 2. Start the backend:
 
        cd backend
+       $env:SPRING_PROFILES_ACTIVE = "local"
        .\gradlew.bat test
        .\gradlew.bat bootRun
 
