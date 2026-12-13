@@ -155,7 +155,13 @@ public class RosterOidcUserService implements OAuth2UserService<OidcUserRequest,
         List<GrantedAuthority> authorities = new ArrayList<>();
         roles.forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role)));
         authorities.add(new SimpleGrantedAuthority("OIDC_USER"));
-        return new DefaultOidcUser(authorities, oidc.getIdToken(), "email");
+        if (oidc.getUserInfo() != null) {
+            return new DefaultOidcUser(authorities, oidc.getIdToken(), oidc.getUserInfo(), "email");
+        }
+        if (oidc.getIdToken().getClaims().containsKey("email")) {
+            return new DefaultOidcUser(authorities, oidc.getIdToken(), "email");
+        }
+        throw denied("The identity provider must return an email claim in the ID token or user-info response.");
     }
 
     private static OAuth2AuthenticationException denied(String description) {
