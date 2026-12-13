@@ -2,7 +2,7 @@ spring:
   application:
     name: peertrack
   profiles:
-    default: local
+    default: supabase
   jpa:
     open-in-view: false
     hibernate:
@@ -37,7 +37,7 @@ spring.servlet.multipart.max-file-size: 1MB
 spring.servlet.multipart.max-request-size: 1MB
 peertrack:
   auth:
-    mode: ${PEERTRACK_AUTH_MODE:local}
+    mode: local
     allowed-email-domains: ${PEERTRACK_ALLOWED_EMAIL_DOMAINS:}
     require-email-verified: ${PEERTRACK_REQUIRE_EMAIL_VERIFIED:true}
     public-base-url: ${PEERTRACK_PUBLIC_BASE_URL:}
