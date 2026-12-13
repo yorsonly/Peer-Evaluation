@@ -1,0 +1,303 @@
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #18312b;
+  background: #eef3f1;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button {
+  font: inherit;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.topbar {
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  border-bottom: 1px solid #d9e3df;
+  background: #ffffff;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #187866;
+  color: white;
+}
+
+.profile-button {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: #dcebe6;
+  color: #285b4f;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.workspace {
+  min-height: calc(100vh - 68px);
+  display: grid;
+  grid-template-columns: 280px minmax(0, 820px);
+  justify-content: center;
+  gap: 24px;
+  padding: 32px;
+}
+
+.sidebar,
+.evaluation-panel {
+  border: 1px solid #dce5e1;
+  border-radius: 16px;
+  background: #ffffff;
+}
+
+.sidebar {
+  height: fit-content;
+  padding: 24px 16px;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: #668078;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+h3 {
+  margin-top: 0;
+  letter-spacing: -0.03em;
+}
+
+h1 {
+  font-size: 22px;
+  margin-bottom: 12px;
+}
+
+h2 {
+  margin-bottom: 0;
+  font-size: 26px;
+}
+
+.cycle-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #557069;
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2f9a78;
+}
+
+.teammate-list {
+  display: grid;
+  gap: 6px;
+}
+
+.teammate {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px;
+  background: transparent;
+  color: #38584f;
+  text-align: left;
+  cursor: pointer;
+}
+
+.teammate small {
+  color: #7a918a;
+}
+
+.teammate.active {
+  background: #edf6f2;
+  color: #175847;
+  font-weight: 700;
+}
+
+.evaluation-panel {
+  padding: 28px;
+}
+
+.panel-heading,
+.panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.saved-state {
+  color: #71867f;
+  font-size: 13px;
+}
+
+.category-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 24px 0 18px;
+  border-bottom: 1px solid #dde6e2;
+}
+
+.category-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #71867f;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+
+.category-tabs button.active {
+  border-bottom-color: #187866;
+  color: #175847;
+  font-weight: 700;
+}
+
+.question-card {
+  min-height: 330px;
+  border: 1px solid #e2e8e5;
+  border-radius: 12px;
+  padding: 28px;
+}
+
+.question-count {
+  color: #71867f;
+  font-size: 13px;
+}
+
+.muted {
+  color: #6f817b;
+  max-width: 600px;
+  line-height: 1.6;
+}
+
+fieldset {
+  margin-top: 36px;
+  border: 0;
+  padding: 0;
+}
+
+legend {
+  margin-bottom: 12px;
+  font-weight: 700;
+}
+
+.rating-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 8px;
+}
+
+.rating-grid label {
+  cursor: pointer;
+}
+
+.rating-grid input {
+  position: absolute;
+  opacity: 0;
+}
+
+.rating-grid span {
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ccd9d4;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #4d6961;
+  font-weight: 700;
+}
+
+.rating-grid input:checked + span {
+  border-color: #187866;
+  background: #187866;
+  color: white;
+}
+
+.panel-actions {
+  margin-top: 20px;
+}
+
+.button {
+  min-height: 44px;
+  border-radius: 9px;
+  padding: 0 18px;
+  cursor: pointer;
+}
+
+.button.secondary {
+  border: 1px solid #cad7d2;
+  background: white;
+  color: #436159;
+}
+
+.button.primary {
+  border: 1px solid #187866;
+  background: #187866;
+  color: white;
+  font-weight: 700;
+}
+
+@media (max-width: 850px) {
+  .workspace {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+
+  .sidebar {
+    width: 100%;
+  }
+
+  .teammate-list {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .teammate {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .rating-grid {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}

@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: peertrack
+  profiles:
+    default: local
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+server:
+  forward-headers-strategy: framework
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
+  servlet:
+    session:
+      timeout: ${PEERTRACK_SESSION_IDLE:8h}
+      cookie:
+        name: PEERTRACK_SESSION
+        http-only: true
+        same-site: lax
+        secure: false
+  tomcat:
+    max-http-form-post-size: 1MB
+    max-swallow-size: 1MB
+spring.servlet.multipart.max-file-size: 1MB
+spring.servlet.multipart.max-request-size: 1MB
+peertrack:
+  auth:
+    mode: ${PEERTRACK_AUTH_MODE:}
+    allowed-email-domains: ${PEERTRACK_ALLOWED_EMAIL_DOMAINS:}
+    require-email-verified: ${PEERTRACK_REQUIRE_EMAIL_VERIFIED:true}
+    public-base-url: ${PEERTRACK_PUBLIC_BASE_URL:}
+  cors:
+    allowed-origins: ${PEERTRACK_CORS_ORIGINS:http://localhost:5173}
+  session:
+    maximum-sessions: ${PEERTRACK_MAX_SESSIONS:2}
+    absolute: ${PEERTRACK_SESSION_ABSOLUTE:12h}
+  seed:
+    enabled: false
+  bootstrap:
+    admin-email: ${PEERTRACK_BOOTSTRAP_ADMIN_EMAIL:}
+    roster-path: ${PEERTRACK_BOOTSTRAP_ROSTER_PATH:}
+logging:
+  level:
+    org.hibernate.SQL: warn
+    org.hibernate.orm.jdbc.bind: off
