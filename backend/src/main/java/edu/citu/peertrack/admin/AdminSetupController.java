@@ -212,6 +212,58 @@ public class AdminSetupController {
         return Map.of("id", cycleId, "status", "DRAFT", "message", "Draft evaluation cycle created.");
     }
 
+    @GetMapping("/cycles/{cycleId}/questions")
+    public List<QuestionView> getQuestions(@PathVariable UUID cycleId) {
+        List<String> statuses = jdbc.queryForList(
+                "SELECT status FROM evaluation_cycle WHERE id = ?",
+                String.class,
+                cycleId
+        );
+        if (statuses.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cycle not found.");
+        }
+
+        String status = statuses.getFirst();
+        List<Map<String, Object>> rows;
+        if ("DRAFT".equals(status)) {
+            rows = jdbc.queryForList(
+                    """
+                    SELECT id, category, position, wording
+                    FROM assessment_question
+                    WHERE cycle_id = ?
+                    ORDER BY CASE category
+                        WHEN 'DOCUMENTATION' THEN 1
+                        WHEN 'SOFTWARE' THEN 2
+                        WHEN 'RESEARCH' THEN 3
+                        ELSE 4
+                    END, position
+                    """,
+                    cycleId
+            );
+        } else {
+            rows = jdbc.queryForList(
+                    """
+                    SELECT id, category, position, wording
+                    FROM cycle_question
+                    WHERE cycle_id = ?
+                    ORDER BY CASE category
+                        WHEN 'DOCUMENTATION' THEN 1
+                        WHEN 'SOFTWARE' THEN 2
+                        WHEN 'RESEARCH' THEN 3
+                        ELSE 4
+                    END, position
+                    """,
+                    cycleId
+            );
+        }
+        return rows.stream().map(row -> new QuestionView(
+                row.get("id").toString(),
+                row.get("category").toString(),
+                ((Number) row.get("position")).intValue(),
+                row.get("wording").toString()
+        )).toList();
+    }
+
     @PutMapping("/cycles/{cycleId}/questions")
     @Transactional
     public Map<String, Object> replaceQuestions(
@@ -376,6 +428,7 @@ public class AdminSetupController {
             String justificationThreshold
     ) {}
     public record QuestionsRequest(@NotEmpty List<@Valid QuestionInput> questions) {}
+    public record QuestionView(String id, String category, int position, String wording) {}
     public record QuestionInput(
             @NotBlank String category,
             @Min(1) @Max(10) int position,
