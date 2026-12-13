@@ -1,0 +1,78 @@
+.app-shell {
+	position: relative;
+	isolation: isolate;
+	min-height: 100vh;
+}
+
+.background-dots {
+	position: fixed;
+	z-index: 0;
+	inset: var(--topbar-height) 0 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.background-dot {
+	position: absolute;
+	width: 3px;
+	height: 3px;
+	border-radius: 50%;
+	background: var(--yellow);
+	opacity: 0.68;
+	transform: translate3d(-50%, -50%, 0);
+	will-change: transform;
+}
+
+.topbar,
+.workspace {
+	position: relative;
+	z-index: 1;
+}
+
+.topbar {
+	height: var(--topbar-height);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 6vw;
+	border-bottom: 1px solid var(--line);
+	background: #fff;
+}
+
+.brand {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+	font-size: 17px;
+	font-weight: 700;
+	letter-spacing: -0.04em;
+}
+
+.brand-logo {
+	width: 32px;
+	height: 32px;
+	display: block;
+	object-fit: contain;
+}
+
+.profile-button {
+	width: 36px;
+	height: 36px;
+	border: 1px solid var(--ink);
+	border-radius: 0;
+	background: #fff;
+	color: var(--ink);
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.workspace {
+	width: min(1280px, 100%);
+	min-height: calc(100vh - var(--topbar-height));
+	display: grid;
+	grid-template-columns: 300px minmax(0, 1fr);
+	margin: 0 auto;
+	padding: 48px 40px 72px;
+	background: rgba(255, 255, 255, 0.518);
+}

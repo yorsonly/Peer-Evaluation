@@ -1,0 +1,13 @@
+@import "./variables.css";
+@import "./global.css";
+@import "./layout.css";
+@import "./components/evaluation.css";
+@import "./components/buttons.css";
+@import "./responsive.css";
+@import "./components/navigation.css";
+@import "./pages/auth.css";
+@import "./pages/dashboard.css";
+@import "./pages/profile.css";
+@import "./pages/evaluation-review.css";
+@import "./pages/responsive.css";
+@import "./components/evaluation-states.css";

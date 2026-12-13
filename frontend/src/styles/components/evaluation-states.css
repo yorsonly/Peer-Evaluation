@@ -1,0 +1,16 @@
+.rating-grid label:hover span {
+	border-color: var(--ink);
+}
+
+.rating-grid input:checked + span {
+	border-color: var(--ink);
+	background: var(--yellow);
+	color: var(--ink);
+	font-weight: 700;
+}
+
+button:focus-visible,
+.rating-grid input:focus-visible + span {
+	outline: 3px solid var(--yellow);
+	outline-offset: 3px;
+}

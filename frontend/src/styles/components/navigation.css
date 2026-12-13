@@ -1,0 +1,22 @@
+.header-actions {
+	display: flex;
+	align-items: center;
+	gap: 18px;
+}
+
+.header-link,
+.text-button {
+	border: 0;
+	padding: 0;
+	background: transparent;
+	color: var(--ink);
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.header-link:hover,
+.text-button:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}

@@ -1,0 +1,111 @@
+@media (max-width: 850px) {
+	:root {
+		--topbar-height: 64px;
+	}
+
+	.topbar {
+		padding: 0 22px;
+	}
+
+	.workspace {
+		min-height: calc(100vh - var(--topbar-height));
+		grid-template-columns: 1fr;
+		padding: 28px 22px 48px;
+	}
+
+	.sidebar {
+		padding: 0 0 24px;
+		border-right: 0;
+		border-bottom: 1px solid var(--line);
+	}
+
+	h1 {
+		max-width: none;
+		margin-bottom: 12px;
+		font-size: 27px;
+	}
+
+	.cycle-status {
+		margin-bottom: 18px;
+	}
+
+	.teammate-list {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.teammate {
+		min-height: 68px;
+		padding: 9px;
+	}
+
+	.teammate.active {
+		padding-left: 5px;
+	}
+
+	.teammate span {
+		font-size: 11px;
+	}
+
+	.teammate small {
+		font-size: 10px;
+	}
+
+	.evaluation-panel {
+		padding: 30px 0 0;
+	}
+}
+
+@media (max-width: 520px) {
+	.workspace {
+		padding-right: 16px;
+		padding-left: 16px;
+	}
+
+	.panel-heading {
+		align-items: flex-start;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.saved-state {
+		padding: 0;
+	}
+
+	.category-tabs {
+		justify-content: space-between;
+		gap: 12px;
+		margin-top: 24px;
+	}
+
+	.category-tabs button {
+		font-size: 11px;
+	}
+
+	.question-card {
+		min-height: 0;
+		padding-top: 26px;
+	}
+
+	.rating-grid {
+		grid-template-columns: repeat(5, minmax(36px, 1fr));
+		gap: 8px;
+	}
+
+	.panel-actions {
+		gap: 12px;
+	}
+
+	.button {
+		padding: 0 13px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.teammate,
+	.rating-grid span,
+	.button,
+	.button.primary,
+	.button.secondary {
+		transition: none;
+	}
+}

@@ -1,0 +1,18 @@
+:root {
+	font-family: "Poppins", "Segoe UI", sans-serif;
+	color: #171717;
+	background: #fff;
+	font-synthesis: none;
+	text-rendering: optimizeLegibility;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	font-optical-sizing: auto;
+	font-weight: 400;
+	--ink: #171717;
+	--muted: #6b6b66;
+	--line: #deddd6;
+	--paper: #f7f6f1;
+	--yellow: #f4cf4b;
+	--topbar-height: 72px;
+	scrollbar-gutter: stable;
+}
