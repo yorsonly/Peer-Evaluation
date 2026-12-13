@@ -1,20 +1,23 @@
 # PeerTrack
 Technopreneurship Peer Evaluation System
 
-PeerTrack is a modular peer-evaluation system for CIT-U classes. It uses roster-backed
-institutional authentication, server-side sessions, immutable cycle question snapshots,
-and role-based reporting.
+PeerTrack is a prototype peer-evaluation system for CIT-U classes. The planned production
+architecture uses roster-backed institutional authentication, server-side sessions,
+immutable cycle question snapshots, and role-based reporting.
 
 ## Current implementation
 
 - Flyway PostgreSQL baseline schema
 - Configurable evaluation policy and server-side submission validation
 - Unit tests for rating averages, justification rules, and submission window checks
-- React/Vite responsive evaluation workflow shell
+- React/Vite mock login, registration, profile, dashboard, and evaluation workflow
 - Docker Compose local PostgreSQL setup
 
-The approved 30-question rubric is not included. Administrators must enter and approve
-10 questions per category before a cycle can be published.
+The frontend demo does not connect to the backend or a database. Login accepts any valid
+email and non-empty password; registration and profile changes are temporary. Ratings and
+drafts remain in memory for the current browser session. Its sample questions are not an
+approved course rubric. Administrators must enter and approve 10 questions per category
+before a real cycle can be published.
 
 ## Quick start
 
@@ -41,3 +44,7 @@ npm run dev
 ```
 
 The frontend runs at `http://localhost:5173`; the backend convention is `/api`.
+
+Use `student@peertrack.test` and `peertrack123` to sign in to the local demo. The
+frontend accepts any valid email with this demo password; authentication is not
+connected to the backend.
