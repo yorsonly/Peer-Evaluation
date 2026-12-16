@@ -86,11 +86,6 @@
 		padding-top: 26px;
 	}
 
-	.rating-grid {
-		grid-template-columns: repeat(5, minmax(36px, 1fr));
-		gap: 8px;
-	}
-
 	.panel-actions {
 		gap: 12px;
 	}
@@ -102,7 +97,6 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.teammate,
-	.rating-grid span,
 	.button,
 	.button.primary,
 	.button.secondary {

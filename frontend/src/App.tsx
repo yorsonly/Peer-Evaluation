@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import PeerTrackLogo from "./assets/PeerTrackLogo.png";
 
 type CategoryId = "documentation" | "software" | "research";
 type Page = "dashboard" | "evaluation" | "profile";
@@ -480,13 +481,14 @@ export default function App() {
 	}
 
 	function setCurrentRating(rating: number) {
+		const normalizedRating = Math.round(rating * 10) / 10;
 		setRatings((previous) => ({
 			...previous,
 			[selectedId]: {
 				...previous[selectedId],
 				[activeCategory]: {
 					...previous[selectedId]?.[activeCategory],
-					[questionIndex]: rating,
+					[questionIndex]: normalizedRating,
 				},
 			},
 		}));
@@ -592,7 +594,7 @@ export default function App() {
 					<div className="brand">
 						<img
 							className="brand-logo"
-							src="/PeerTrackLogo.png"
+							src={PeerTrackLogo}
 							alt=""
 							aria-hidden="true"
 						/>
@@ -835,7 +837,7 @@ export default function App() {
 				<div className="brand">
 					<img
 						className="brand-logo"
-						src="/PeerTrackLogo.png"
+						src={PeerTrackLogo}
 						alt=""
 						aria-hidden="true"
 					/>
@@ -1013,6 +1015,13 @@ export default function App() {
 			{page === "evaluation" && (
 				<main className="workspace">
 					<aside className="sidebar" aria-label="Evaluation teammates">
+						<button
+							className="text-button back-link sidebar-back"
+							onClick={() => setPage("dashboard")}
+							type="button"
+						>
+							← All Evaluations
+						</button>
 						<p className="eyebrow">Technopreneurship</p>
 						<h1>Team evaluation</h1>
 						<div className="cycle-status">Open until Dec 18</div>
@@ -1045,13 +1054,6 @@ export default function App() {
 								);
 							})}
 						</nav>
-						<button
-							className="text-button back-link sidebar-back"
-							onClick={() => setPage("dashboard")}
-							type="button"
-						>
-							← All evaluations
-						</button>
 					</aside>
 
 					<section className="evaluation-panel" aria-live="polite">
@@ -1151,22 +1153,59 @@ export default function App() {
 											</p>
 											<fieldset>
 												<legend>Rating · 1 is lowest, 10 is highest</legend>
-												<div className="rating-grid">
-													{Array.from(
-														{ length: 10 },
-														(_, index) => index + 1,
-													).map((rating) => (
-														<label key={rating}>
-															<input
-																checked={currentRating === rating}
-																name={`rating-${selectedId}-${activeCategory}-${questionIndex}`}
-																onChange={() => setCurrentRating(rating)}
-																type="radio"
-																value={rating}
-															/>
-															<span>{rating}</span>
-														</label>
-													))}
+												<div className="rating-control">
+													<div className="rating-slider-header">
+														<span>Current rating</span>
+														<output
+															className="rating-value"
+															htmlFor={`rating-${selectedId}-${activeCategory}-${questionIndex}`}
+														>
+															{currentRating === null
+																? "Not selected"
+																: currentRating.toFixed(1)}
+														</output>
+													</div>
+													<input
+														aria-label="Rating"
+														aria-valuetext={
+															currentRating === null
+																? "Not selected"
+																: currentRating.toFixed(1)
+														}
+														className="rating-slider"
+														id={`rating-${selectedId}-${activeCategory}-${questionIndex}`}
+														max="10"
+														min="1"
+														onChange={(event) =>
+															setCurrentRating(
+																event.currentTarget.valueAsNumber,
+															)
+														}
+														onKeyUp={(event) => {
+															if (
+																event.key.startsWith("Arrow") ||
+																["Home", "End", "PageUp", "PageDown"].includes(
+																	event.key,
+																)
+															) {
+																setCurrentRating(
+																	event.currentTarget.valueAsNumber,
+																);
+															}
+														}}
+														onPointerUp={(event) =>
+															setCurrentRating(
+																event.currentTarget.valueAsNumber,
+															)
+														}
+														step="0.1"
+														type="range"
+														value={currentRating ?? 5.5}
+													/>
+													<div className="rating-scale" aria-hidden="true">
+														<span>1</span>
+														<span>10</span>
+													</div>
 												</div>
 											</fieldset>
 										</div>
@@ -1187,9 +1226,9 @@ export default function App() {
 													onClick={goToNextQuestion}
 													type="button"
 												>
-													{questionNumber === totalQuestions
-														? "Review responses"
-														: "Save and continue"}
+													{questionIndex === questionsPerCategory - 1
+														? "Save and continue"
+														: "Next"}
 												</button>
 											</div>
 										</div>
