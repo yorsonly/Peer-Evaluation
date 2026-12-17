@@ -2,6 +2,7 @@ import {
 	type AnimationEvent,
 	type FormEvent,
 	type PointerEvent,
+	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -93,6 +94,74 @@ function getInitials(name: string) {
 		.join("");
 }
 
+function StudentDashboardSkeleton() {
+	return (
+		<div
+			aria-label="Loading your group and evaluations"
+			className="student-dashboard-skeleton"
+			role="status"
+		>
+			<div className="dashboard-skeleton-summary">
+				<div>
+					<span className="skeleton dashboard-skeleton-label" />
+					<span className="skeleton dashboard-skeleton-cycle" />
+				</div>
+				<span className="skeleton dashboard-skeleton-count" />
+			</div>
+			<div className="list-heading">
+				<h2>Project teammates</h2>
+				<span className="skeleton dashboard-skeleton-people" />
+			</div>
+			<div aria-hidden="true" className="dashboard-list">
+				{["teammate-one", "teammate-two", "teammate-three"].map((rowKey) => (
+					<div className="dashboard-skeleton-row" key={rowKey}>
+						<div className="dashboard-skeleton-person">
+							<span className="skeleton dashboard-skeleton-name" />
+							<span className="skeleton dashboard-skeleton-meta" />
+						</div>
+						<span className="skeleton dashboard-skeleton-progress" />
+						<span className="skeleton dashboard-skeleton-action" />
+					</div>
+				))}
+			</div>
+		</div>
+	);
+}
+
+function EvaluationLoadingSkeleton({ submitting }: { submitting: boolean }) {
+	return (
+		<div
+			aria-label={
+				submitting ? "Submitting evaluation" : "Loading saved evaluation"
+			}
+			className="evaluation-loading-skeleton"
+			role="status"
+		>
+			<div aria-hidden="true" className="evaluation-skeleton-tabs">
+				<span className="skeleton evaluation-skeleton-tab" />
+				<span className="skeleton evaluation-skeleton-tab" />
+				<span className="skeleton evaluation-skeleton-tab evaluation-skeleton-tab-short" />
+			</div>
+			<div aria-hidden="true" className="evaluation-skeleton-progress">
+				<span className="skeleton evaluation-skeleton-progress-label" />
+				<span className="skeleton evaluation-skeleton-progress-label evaluation-skeleton-progress-label-short" />
+				<span className="skeleton evaluation-skeleton-progress-track" />
+			</div>
+			<div aria-hidden="true" className="evaluation-skeleton-question">
+				<span className="skeleton evaluation-skeleton-question-count" />
+				<span className="skeleton evaluation-skeleton-question-line" />
+				<span className="skeleton evaluation-skeleton-question-line evaluation-skeleton-question-line-short" />
+				<span className="skeleton evaluation-skeleton-description" />
+				<span className="skeleton evaluation-skeleton-control" />
+			</div>
+			<div aria-hidden="true" className="evaluation-skeleton-actions">
+				<span className="skeleton evaluation-skeleton-button" />
+				<span className="skeleton evaluation-skeleton-button evaluation-skeleton-button-primary" />
+			</div>
+		</div>
+	);
+}
+
 function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
 	return (
 		<svg
@@ -149,7 +218,14 @@ export default function App() {
 	const [evaluationStatuses, setEvaluationStatuses] = useState<
 		Record<string, "NOT_STARTED" | "DRAFT" | "SUBMITTED">
 	>({});
-	const [dataLoading, setDataLoading] = useState(false);
+	const [dashboardLoading, setDashboardLoading] = useState(true);
+	const [evaluationLoading, setEvaluationLoading] = useState(false);
+	const [questionsLoading, setQuestionsLoading] = useState(false);
+	const [teammateEvaluationLoading, setTeammateEvaluationLoading] = useState<
+		Record<string, boolean>
+	>({});
+	const [hasDashboardSnapshot, setHasDashboardSnapshot] = useState(false);
+	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [authLoading, setAuthLoading] = useState(hasAccessToken());
 	const [apiError, setApiError] = useState("");
 	const [browserWritesAreEnabled] = useState(browserWritesEnabled());
@@ -172,6 +248,56 @@ export default function App() {
 	const backgroundOffsetsRef = useRef<DotOffset[]>([]);
 	const backgroundFrameRef = useRef<number | null>(null);
 	const isAuthPage = profile === null;
+	const applySavedEvaluation = useCallback(
+		(evaluation: EvaluationDraft, questions: CycleQuestion[]) => {
+			const targetId = evaluation.targetId;
+			const targetRatings: Ratings = {};
+			let feedback = "";
+			evaluation.answers.forEach((answer) => {
+				const question = questions.find(
+					(item) => item.id === answer.cycleQuestionId,
+				);
+				if (!question) return;
+				if (question.type === "TEXT") {
+					feedback = String(answer.answer ?? "");
+					return;
+				}
+				if (
+					question.category === "overall-feedback" ||
+					typeof answer.answer !== "number"
+				)
+					return;
+				const categoryId = question.category;
+				const categoryQuestions = questions.filter(
+					(item) => item.type === "RATING" && item.category === categoryId,
+				);
+				const index = categoryQuestions.findIndex(
+					(item) => item.id === question.id,
+				);
+				let ratingsForTarget = targetRatings[targetId];
+				if (!ratingsForTarget) {
+					ratingsForTarget = {};
+					targetRatings[targetId] = ratingsForTarget;
+				}
+				let ratingsForCategory = ratingsForTarget[categoryId];
+				if (!ratingsForCategory) {
+					ratingsForCategory = {};
+					ratingsForTarget[categoryId] = ratingsForCategory;
+				}
+				ratingsForCategory[index] = answer.answer;
+			});
+			setRatings((current) => ({
+				...current,
+				[targetId]: targetRatings[targetId] ?? {},
+			}));
+			setJustifications((current) => ({ ...current, [targetId]: feedback }));
+			setEvaluationStatuses((current) => ({
+				...current,
+				[targetId]: evaluation.status,
+			}));
+		},
+		[],
+	);
 
 	useEffect(() => {
 		if (!hasAccessToken()) {
@@ -196,103 +322,122 @@ export default function App() {
 	}, []);
 
 	useEffect(() => {
-		if (!profile) return;
+		if (!profile || location.pathname === "/admin") return;
 		let cancelled = false;
-		setDataLoading(true);
+		setDashboardLoading(true);
+		setQuestionsLoading(false);
+		setTeammateEvaluationLoading({});
 		setApiError("");
 		(async () => {
-			const dashboard = await getStudentEvaluationDashboard();
-			const cycle = dashboard.cycle;
-			const questions = cycle ? await listCycleQuestions(cycle.id) : [];
-			const eligibleMembers =
-				dashboard.group?.members.filter(
-					(member) => member.studentId !== profile.studentId,
-				) ?? [];
-			const existingEvaluations = cycle
-				? await Promise.all(
-						eligibleMembers.map((member) =>
-							getEvaluation(cycle.id, member.studentId),
-						),
-					)
-				: [];
-			if (cancelled) return;
-
-			setCycleDashboard(dashboard);
-			setCycleQuestions(questions);
-			setTeammates(
-				eligibleMembers.map((member) => ({
-					id: member.studentId,
-					name: member.name,
-				})),
-			);
-			setEvaluationStatuses(
-				Object.fromEntries(
-					dashboard.evaluations.map((evaluation) => [
-						evaluation.targetId,
-						evaluation.status,
-					]),
-				),
-			);
-
-			const savedRatings: Ratings = {};
-			const savedFeedback: TextByTeammate = {};
-			existingEvaluations.forEach((evaluation) => {
-				evaluation.answers.forEach((answer) => {
-					const question = questions.find(
-						(item) => item.id === answer.cycleQuestionId,
-					);
-					if (!question) return;
-					if (question.type === "TEXT") {
-						savedFeedback[evaluation.targetId] = String(answer.answer ?? "");
-						return;
-					}
-					if (question.category === "overall-feedback") return;
-					if (typeof answer.answer !== "number") return;
-					const categoryId = question.category;
-					const inCategory = questions.filter(
-						(item) => item.type === "RATING" && item.category === categoryId,
-					);
-					const index = inCategory.findIndex((item) => item.id === question.id);
-					let studentRatings = savedRatings[evaluation.targetId];
-					if (!studentRatings) {
-						studentRatings = {};
-						savedRatings[evaluation.targetId] = studentRatings;
-					}
-					let categoryRatings = studentRatings[categoryId];
-					if (!categoryRatings) {
-						categoryRatings = {};
-						studentRatings[categoryId] = categoryRatings;
-					}
-					categoryRatings[index] = answer.answer;
-				});
-				setEvaluationStatuses((current) => ({
-					...current,
-					[evaluation.targetId]: evaluation.status,
-				}));
-			});
-			setRatings(savedRatings);
-			setJustifications(savedFeedback);
-			setSelectedId(
-				(current) => current || eligibleMembers[0]?.studentId || "",
-			);
-		})()
-			.catch((error: unknown) => {
+			try {
+				const dashboard = await getStudentEvaluationDashboard();
 				if (cancelled) return;
+				const cycle = dashboard.cycle;
+				const eligibleMembers =
+					dashboard.group?.members.filter(
+						(member) => member.studentId !== profile.studentId,
+					) ?? [];
+
+				setCycleDashboard(dashboard);
+				setCycleQuestions([]);
+				setTeammates(
+					eligibleMembers.map((member) => ({
+						id: member.studentId,
+						name: member.name,
+					})),
+				);
+				setEvaluationStatuses(
+					Object.fromEntries(
+						dashboard.evaluations.map((evaluation) => [
+							evaluation.targetId,
+							evaluation.status,
+						]),
+					),
+				);
+				setTeammateEvaluationLoading(
+					Object.fromEntries(
+						eligibleMembers.map((member) => [member.studentId, true]),
+					),
+				);
+				setRatings({});
+				setJustifications({});
+				setSelectedId((current) =>
+					eligibleMembers.some((member) => member.studentId === current)
+						? current
+						: (eligibleMembers[0]?.studentId ?? ""),
+				);
+				setHasDashboardSnapshot(true);
+				setDashboardLoading(false);
+
+				if (!cycle) {
+					setQuestionsLoading(false);
+					setTeammateEvaluationLoading({});
+					return;
+				}
+
+				setQuestionsLoading(true);
+				const questions = await listCycleQuestions(cycle.id);
+				if (cancelled) return;
+				setCycleQuestions(questions);
+				setQuestionsLoading(false);
+				await Promise.all(
+					eligibleMembers.map(async (member) => {
+						try {
+							const evaluation = await getEvaluation(
+								cycle.id,
+								member.studentId,
+							);
+							if (cancelled) return;
+							applySavedEvaluation(evaluation, questions);
+						} catch (error) {
+							if (!cancelled) {
+								setApiError(
+									error instanceof Error
+										? error.message
+										: `Could not load ${member.name}'s saved evaluation.`,
+								);
+							}
+						} finally {
+							if (!cancelled) {
+								setTeammateEvaluationLoading((current) => ({
+									...current,
+									[member.studentId]: false,
+								}));
+							}
+						}
+					}),
+				);
+			} catch (error) {
+				if (!cancelled) {
+					setTeammateEvaluationLoading({});
+					setApiError(
+						error instanceof Error
+							? error.message
+							: "Could not load PeerTrack data.",
+					);
+				}
+			} finally {
+				if (!cancelled) {
+					setDashboardLoading(false);
+					setQuestionsLoading(false);
+				}
+			}
+		})().catch((error: unknown) => {
+			if (!cancelled) {
 				setApiError(
 					error instanceof Error
 						? error.message
 						: "Could not load PeerTrack data.",
 				);
-			})
-			.finally(() => {
-				if (!cancelled) setDataLoading(false);
-			});
+			}
+		});
 		return () => {
 			cancelled = true;
 		};
-	}, [profile]);
+	}, [profile, location.pathname, applySavedEvaluation]);
 
 	useEffect(() => {
+		if (authLoading) return;
 		const field = backgroundFieldRef.current;
 		if (!field) return;
 
@@ -334,7 +479,7 @@ export default function App() {
 				backgroundFrameRef.current = null;
 			}
 		};
-	}, []);
+	}, [authLoading]);
 
 	useLayoutEffect(() => {
 		if (!isAuthPage) return;
@@ -518,6 +663,7 @@ export default function App() {
 				email: loginEmail,
 				password: loginPassword,
 			});
+			setDashboardLoading(true);
 			setProfile(result.student);
 			setPage("dashboard");
 			setLoginError("");
@@ -544,7 +690,8 @@ export default function App() {
 				password: registerPassword,
 			});
 			setRegisterPasswordError("");
-			setFormError(result.message);
+			setFormError("");
+			setNotice(result.message);
 			setRegisterPassword("");
 			setRegisterConfirmPassword("");
 		} catch (error) {
@@ -561,6 +708,13 @@ export default function App() {
 			clearSession();
 		}
 		setProfile(null);
+		setHasDashboardSnapshot(false);
+		setDashboardLoading(false);
+		setTeammates([]);
+		setCycleDashboard(null);
+		setCycleQuestions([]);
+		setRatings({});
+		setJustifications({});
 		setPage("dashboard");
 		setAuthMode("login");
 		setNotice("");
@@ -580,7 +734,7 @@ export default function App() {
 		setFormError("");
 		setNotice("");
 		setPage("evaluation");
-		setDataLoading(true);
+		setEvaluationLoading(true);
 		try {
 			const evaluation = await getEvaluation(
 				cycleDashboard.cycle.id,
@@ -590,7 +744,7 @@ export default function App() {
 				...current,
 				[teammateId]: evaluation.status,
 			}));
-			applySavedEvaluation(evaluation);
+			applySavedEvaluation(evaluation, cycleQuestions);
 			setEvaluationView(
 				evaluation.status === "SUBMITTED" ? "submitted" : "questions",
 			);
@@ -615,56 +769,8 @@ export default function App() {
 					: "Could not load this evaluation.",
 			);
 		} finally {
-			setDataLoading(false);
+			setEvaluationLoading(false);
 		}
-	}
-
-	function applySavedEvaluation(evaluation: EvaluationDraft) {
-		const targetId = evaluation.targetId;
-		const targetRatings: Ratings = {};
-		let feedback = "";
-		evaluation.answers.forEach((answer) => {
-			const question = cycleQuestions.find(
-				(item) => item.id === answer.cycleQuestionId,
-			);
-			if (!question) return;
-			if (question.type === "TEXT") {
-				feedback = String(answer.answer ?? "");
-				return;
-			}
-			if (
-				question.category === "overall-feedback" ||
-				typeof answer.answer !== "number"
-			)
-				return;
-			const categoryId = question.category;
-			const categoryQuestions = cycleQuestions.filter(
-				(item) => item.type === "RATING" && item.category === categoryId,
-			);
-			const index = categoryQuestions.findIndex(
-				(item) => item.id === question.id,
-			);
-			let ratingsForTarget = targetRatings[targetId];
-			if (!ratingsForTarget) {
-				ratingsForTarget = {};
-				targetRatings[targetId] = ratingsForTarget;
-			}
-			let ratingsForCategory = ratingsForTarget[categoryId];
-			if (!ratingsForCategory) {
-				ratingsForCategory = {};
-				ratingsForTarget[categoryId] = ratingsForCategory;
-			}
-			ratingsForCategory[index] = answer.answer;
-		});
-		setRatings((current) => ({
-			...current,
-			[targetId]: targetRatings[targetId] ?? {},
-		}));
-		setJustifications((current) => ({ ...current, [targetId]: feedback }));
-		setEvaluationStatuses((current) => ({
-			...current,
-			[targetId]: evaluation.status,
-		}));
 	}
 
 	function buildSelectedAnswers(): EvaluationAnswer[] {
@@ -710,7 +816,7 @@ export default function App() {
 					cycleDashboard.cycle.id,
 					selectedId,
 				);
-				applySavedEvaluation(refreshed);
+				applySavedEvaluation(refreshed, cycleQuestions);
 				setNotice("Draft saved to PeerTrack.");
 			} catch (error) {
 				setNotice("Draft saved, but refreshing it from the server failed.");
@@ -834,6 +940,7 @@ export default function App() {
 			return;
 		}
 		if (!cycleDashboard?.cycle) return;
+		setIsSubmitting(true);
 		try {
 			await submitEvaluationApi({
 				cycleId: cycleDashboard.cycle.id,
@@ -852,7 +959,7 @@ export default function App() {
 					cycleDashboard.cycle.id,
 					selectedId,
 				);
-				applySavedEvaluation(refreshed);
+				applySavedEvaluation(refreshed, cycleQuestions);
 			} catch (error) {
 				setApiError(
 					error instanceof Error
@@ -864,6 +971,8 @@ export default function App() {
 			setFormError(
 				error instanceof Error ? error.message : "Could not submit evaluation.",
 			);
+		} finally {
+			setIsSubmitting(false);
 		}
 	}
 
@@ -1023,7 +1132,10 @@ export default function App() {
 										<input
 											autoComplete="email"
 											className="field-control"
-											onChange={(event) => setRegisterEmail(event.target.value)}
+											onChange={(event) => {
+												setRegisterEmail(event.target.value);
+												setNotice("");
+											}}
 											required
 											type="email"
 											value={registerEmail}
@@ -1045,6 +1157,7 @@ export default function App() {
 												onChange={(event) => {
 													setRegisterPassword(event.target.value);
 													setRegisterPasswordError("");
+													setNotice("");
 												}}
 												required
 												type={showPassword ? "text" : "password"}
@@ -1079,6 +1192,7 @@ export default function App() {
 												onChange={(event) => {
 													setRegisterConfirmPassword(event.target.value);
 													setRegisterPasswordError("");
+													setNotice("");
 												}}
 												required
 												type={showPassword ? "text" : "password"}
@@ -1107,6 +1221,11 @@ export default function App() {
 										</p>
 									)}
 									{formError && <p className="form-error">{formError}</p>}
+									{notice && (
+										<p className="success-message" role="status">
+											{notice}
+										</p>
+									)}
 									<button
 										className="button primary full-width"
 										disabled={!browserWritesAreEnabled}
@@ -1133,6 +1252,7 @@ export default function App() {
 										setLoginError("");
 										setPasswordShake(false);
 										setFormError("");
+										setNotice("");
 										setAuthTransition("exit");
 									}}
 									type="button"
@@ -1177,6 +1297,11 @@ export default function App() {
 						/>
 						<span>Peer Evaluation</span>
 					</div>
+					<nav className="header-actions" aria-label="Account navigation">
+						<button className="header-link" onClick={signOut} type="button">
+							Sign out
+						</button>
+					</nav>
 				</header>
 				<AdminDashboard />
 			</div>
@@ -1235,24 +1360,6 @@ export default function App() {
 							Complete one review for each eligible teammate in your group.
 						</p>
 
-						<div className="cycle-summary">
-							<div>
-								<p className="eyebrow">Evaluation window</p>
-								<strong>
-									{cycleDashboard?.cycle
-										? `${cycleDashboard.cycle.name} · ${cycleDashboard.cycle.status}`
-										: "No active evaluation cycle"}
-								</strong>
-							</div>
-							<span>
-								{
-									Object.values(evaluationStatuses).filter(
-										(status) => status === "SUBMITTED",
-									).length
-								}{" "}
-								of {teammates.length} submitted
-							</span>
-						</div>
 						{!browserWritesAreEnabled && (
 							<p className="field-help">
 								Browser requests are disabled pending authentication,
@@ -1264,80 +1371,133 @@ export default function App() {
 								{apiError}
 							</p>
 						)}
-						{dataLoading && (
-							<p role="status">Loading your group and evaluations…</p>
+						{dashboardLoading && !hasDashboardSnapshot ? (
+							<StudentDashboardSkeleton />
+						) : (
+							<>
+								<div className="cycle-summary">
+									<div>
+										<p className="eyebrow">Evaluation window</p>
+										<strong>
+											{cycleDashboard?.cycle
+												? `${cycleDashboard.cycle.name} · ${cycleDashboard.cycle.status}`
+												: "No active evaluation cycle"}
+										</strong>
+									</div>
+									<span>
+										{
+											Object.values(evaluationStatuses).filter(
+												(status) => status === "SUBMITTED",
+											).length
+										}{" "}
+										of {teammates.length} submitted
+									</span>
+								</div>
+								<div className="list-heading">
+									<h2>Project teammates</h2>
+									<span>{teammates.length} people</span>
+								</div>
+								<div className="dashboard-list">
+									{teammates.length === 0 && (
+										<p className="muted">
+											{cycleDashboard?.cycle
+												? "No eligible teammates are assigned to your group."
+												: "There is no open evaluation cycle for your subject."}
+										</p>
+									)}
+									{teammates.map((teammate) => {
+										const count = getRatingsForTeammate(
+											ratings,
+											teammate.id,
+											categories,
+										).length;
+										const teammateDataLoading =
+											questionsLoading ||
+											teammateEvaluationLoading[teammate.id] === true;
+										const submitted =
+											evaluationStatuses[teammate.id] === "SUBMITTED";
+										const status =
+											evaluationStatuses[teammate.id] === "DRAFT"
+												? "Draft"
+												: submitted
+													? "Submitted"
+													: count > 0
+														? "In progress"
+														: "Not started";
+										return (
+											<button
+												className="dashboard-person"
+												disabled={
+													!cycleDashboard?.cycle ||
+													dashboardLoading ||
+													questionsLoading ||
+													categories.length === 0
+												}
+												key={teammate.id}
+												onClick={() => startEvaluation(teammate.id)}
+												type="button"
+											>
+												<span className="person-info">
+													<strong>{teammate.name}</strong>
+													<small>
+														{status} ·{" "}
+														{teammateDataLoading ? (
+															<span
+																aria-label={`Loading ${teammate.name}'s saved answers`}
+																className="skeleton dashboard-skeleton-answer-count"
+																role="status"
+															/>
+														) : (
+															`${count} of ${totalQuestions} answers`
+														)}
+													</small>
+												</span>
+												{teammateDataLoading ? (
+													<span
+														aria-hidden="true"
+														className="skeleton dashboard-person-progress-skeleton"
+													/>
+												) : (
+													<span
+														className="progress-track"
+														role="progressbar"
+														aria-label={`${teammate.name} evaluation progress`}
+														aria-valuemin={0}
+														aria-valuemax={totalQuestions}
+														aria-valuenow={count}
+													>
+														<span
+															aria-hidden="true"
+															style={{
+																width: totalQuestions
+																	? `${(count / totalQuestions) * 100}%`
+																	: "0%",
+															}}
+														/>
+													</span>
+												)}
+												<span className="row-action">
+													{questionsLoading ? (
+														<span
+															aria-hidden="true"
+															className="skeleton dashboard-skeleton-action"
+														/>
+													) : categories.length === 0 ? (
+														"Unavailable"
+													) : submitted ? (
+														"View status"
+													) : count > 0 ? (
+														"Continue"
+													) : (
+														"Start"
+													)}
+												</span>
+											</button>
+										);
+									})}
+								</div>
+							</>
 						)}
-
-						<div className="list-heading">
-							<h2>Project teammates</h2>
-							<span>{teammates.length} people</span>
-						</div>
-						<div className="dashboard-list">
-							{!dataLoading && teammates.length === 0 && (
-								<p className="muted">
-									{cycleDashboard?.cycle
-										? "No eligible teammates are assigned to your group."
-										: "There is no open evaluation cycle for your subject."}
-								</p>
-							)}
-							{teammates.map((teammate) => {
-								const count = getRatingsForTeammate(
-									ratings,
-									teammate.id,
-									categories,
-								).length;
-								const submitted =
-									evaluationStatuses[teammate.id] === "SUBMITTED";
-								const status =
-									evaluationStatuses[teammate.id] === "DRAFT"
-										? "Draft"
-										: submitted
-											? "Submitted"
-											: count > 0
-												? "In progress"
-												: "Not started";
-								return (
-									<button
-										className="dashboard-person"
-										disabled={!cycleDashboard?.cycle || dataLoading}
-										key={teammate.id}
-										onClick={() => startEvaluation(teammate.id)}
-										type="button"
-									>
-										<span className="person-info">
-											<strong>{teammate.name}</strong>
-											<small>
-												{status} · {count} of {totalQuestions} answers
-											</small>
-										</span>
-										<span
-											className="progress-track"
-											role="progressbar"
-											aria-label={`${teammate.name} evaluation progress`}
-											aria-valuemin={0}
-											aria-valuemax={totalQuestions}
-											aria-valuenow={count}
-										>
-											<span
-												aria-hidden="true"
-												style={{
-													width: totalQuestions
-														? `${(count / totalQuestions) * 100}%`
-														: "0%",
-												}}
-											/>
-										</span>
-										<span className="row-action">
-											{submitted
-												? "View status"
-												: count > 0
-													? "Continue"
-													: "Start"}
-										</span>
-									</button>
-								);
-							})}
-						</div>
 						{notice && <p className="success-message">{notice}</p>}
 					</section>
 				</main>
@@ -1388,15 +1548,6 @@ export default function App() {
 								<span>Team</span>
 								<strong>{profile.teamCode || "Not assigned"}</strong>
 							</div>
-							<div className="panel-actions">
-								<button
-									className="button secondary"
-									onClick={() => setPage("dashboard")}
-									type="button"
-								>
-									Cancel
-								</button>
-							</div>
 						</div>
 					</section>
 				</main>
@@ -1442,7 +1593,7 @@ export default function App() {
 										}
 										key={teammate.id}
 										onClick={() => startEvaluation(teammate.id)}
-										disabled={dataLoading || !cycleDashboard?.cycle}
+										disabled={evaluationLoading || !cycleDashboard?.cycle}
 										type="button"
 									>
 										<span>{teammate.name}</span>
@@ -1468,11 +1619,13 @@ export default function App() {
 								<h2>{selectedTeammate.name}</h2>
 							</div>
 							<span className="saved-state">
-								{isSubmitted
-									? "Submitted"
-									: progressCount > 0
-										? "In progress"
-										: "Not started"}
+								{isSubmitting
+									? "Submitting"
+									: isSubmitted
+										? "Submitted"
+										: progressCount > 0
+											? "In progress"
+											: "Not started"}
 							</span>
 						</div>
 						{apiError && (
@@ -1481,8 +1634,8 @@ export default function App() {
 							</p>
 						)}
 
-						{dataLoading ? (
-							<p role="status">Loading saved evaluation…</p>
+						{evaluationLoading || isSubmitting ? (
+							<EvaluationLoadingSkeleton submitting={isSubmitting} />
 						) : !cycleDashboard?.cycle || categories.length === 0 ? (
 							<div className="completion-panel">
 								<p className="muted">

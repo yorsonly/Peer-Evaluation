@@ -473,6 +473,72 @@ test("blank Question Bank positions are inferred from preserved sheet order", ()
 	);
 });
 
+test("matches an open cycle to student roster courses with a course-code prefix", () => {
+	const harness = createHarness();
+	createCanonicalSheets(harness);
+	seedQuestionBank(harness.spreadsheet.getSheetByName("Question Bank"));
+	seedRoster(harness.spreadsheet.getSheetByName("Students"));
+	for (const studentId of ["S1", "S2"]) {
+		const student = harness.context.findRecord_(
+			"Students",
+			"STUDENT ID",
+			studentId,
+			false,
+		);
+		harness.context.updateRecord_("Students", student._rowNumber, {
+			COURSE: "CS441 | Software Engineering 2",
+		});
+	}
+
+	const cycle = harness.context.createCycle_(
+		{
+			subject: "Software Engineering 2",
+			name: "Open testing period",
+			categories: ["final-software-project-completion", "research"],
+		},
+		{ studentId: "admin-1" },
+	);
+	harness.context.setCycleStatus_(
+		{ cycleId: cycle.data.id, status: "OPEN" },
+		{ studentId: "admin-1" },
+	);
+	const student = {
+		studentId: "S1",
+		subject: "CS441 | Software Engineering 2",
+	};
+
+	const dashboard = harness.context.getStudentEvaluationDashboard_(student);
+	assert.equal(dashboard.cycle.id, cycle.data.id);
+	assert.deepEqual(
+		dashboard.group.members.map((member) => member.studentId),
+		["S1", "S2"],
+	);
+	const questions = harness.context.listCycleQuestionsForStudent_(
+		cycle.data.id,
+		student,
+	);
+	const ratingQuestion = questions.find((question) => question.type === "RATING");
+	const evaluation = harness.context.getEvaluationForStudent_(
+		cycle.data.id,
+		"S2",
+		student,
+	);
+	assert.equal(evaluation.status, "NOT_STARTED");
+	harness.context.saveEvaluationDraft_(
+		{
+			cycleId: cycle.data.id,
+			targetId: "S2",
+			answers: [{ cycleQuestionId: ratingQuestion.id, answer: 8 }],
+		},
+		student,
+	);
+	assert.equal(
+		harness.context.getEvaluationForStudent_(cycle.data.id, "S2", student)
+			.status,
+		"DRAFT",
+	);
+});
+
 test("drafts update, ratings validate, optional feedback is excluded from averages, and submitted evaluations lock", () => {
 	const harness = createHarness();
 	createCanonicalSheets(harness);

@@ -48,12 +48,39 @@
 		margin: 26px 0 32px;
 	}
 
+	.dashboard-skeleton-summary {
+		align-items: flex-start;
+		flex-direction: column;
+		gap: 8px;
+		margin: 26px 0 32px;
+	}
+
+	.dashboard-skeleton-row {
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 10px 14px;
+	}
+
+	.dashboard-skeleton-progress {
+		grid-column: 1;
+		grid-row: 2;
+	}
+
+	.dashboard-skeleton-action {
+		grid-column: 2;
+		grid-row: 1 / 3;
+	}
+
 	.dashboard-person {
 		grid-template-columns: minmax(0, 1fr) auto;
 		gap: 10px 14px;
 	}
 
 	.dashboard-person .progress-track {
+		grid-column: 1;
+		grid-row: 2;
+	}
+
+	.dashboard-person-progress-skeleton {
 		grid-column: 1;
 		grid-row: 2;
 	}

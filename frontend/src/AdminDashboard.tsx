@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
 	browserWritesEnabled,
 	type CategoryId,
+	type CycleResults,
 	createEvaluationPeriod,
 	type EvaluationPeriod,
 	getCycleResults,
@@ -62,7 +63,12 @@ export default function AdminDashboard() {
 	const [view, setView] = useState<"periods" | "results">("periods");
 	const [periods, setPeriods] = useState<EvaluationPeriod[]>([]);
 	const [groups, setGroups] = useState<StudentGroup[]>([]);
-	const [loading, setLoading] = useState(true);
+	const [periodsLoading, setPeriodsLoading] = useState(true);
+	const [groupsLoading, setGroupsLoading] = useState(true);
+	const [resultsLoading, setResultsLoading] = useState(true);
+	const [periodMutation, setPeriodMutation] = useState<
+		"create" | "status" | "archive" | null
+	>(null);
 	const [loadError, setLoadError] = useState("");
 	const [refreshKey, setRefreshKey] = useState(0);
 	const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -96,17 +102,97 @@ export default function AdminDashboard() {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is a reload trigger.
 	useEffect(() => {
 		let cancelled = false;
-		setLoading(true);
+		setPeriodsLoading(true);
+		setGroupsLoading(true);
+		setResultsLoading(true);
 		setLoadError("");
-		Promise.all([listEvaluationPeriods(), listAdminGroups()])
-			.then(async ([cycleRows, groupRows]) => {
-				const resultRows = await Promise.all(
-					cycleRows.map(async (cycle) => ({
-						cycle,
-						results: await getCycleResults(cycle.id),
-					})),
-				);
-				const groupsWithResults = groupRows.map((group) => ({
+		let groupsAreReady = false;
+		const bufferedResults: {
+			cycle: EvaluationPeriod;
+			results: CycleResults;
+		}[] = [];
+
+		const applyCycleResults = (
+			cycle: EvaluationPeriod,
+			results: CycleResults,
+		) => {
+			if (cancelled) return;
+			setGroups((currentGroups) =>
+				currentGroups.map((group) => ({
+					...group,
+					members: group.members.map((member) => {
+						const result = results.students.find(
+							(student) =>
+								student.groupCode === group.id &&
+								student.studentId === member.id,
+						);
+						if (!result) return member;
+						return {
+							...member,
+							ratings: [
+								...member.ratings,
+								...result.categories.map((rating) => ({
+									period: cycle.name,
+									subject: cycle.subject,
+									category: rating.category,
+									selfAverage: rating.selfRating,
+									groupmateAverage: rating.categoryAverage,
+									groupmateScores: [],
+									raterCount: rating.raterCount,
+								})),
+							],
+						};
+					}),
+				})),
+			);
+		};
+
+		const periodsRequest = listEvaluationPeriods()
+			.then((cycleRows) => {
+				if (!cancelled) {
+					setPeriods(cycleRows);
+					setPeriodsLoading(false);
+				}
+				void Promise.all(
+					cycleRows.map(async (cycle) => {
+						try {
+							const results = await getCycleResults(cycle.id);
+							if (cancelled) return;
+							if (!groupsAreReady) {
+								bufferedResults.push({ cycle, results });
+								return;
+							}
+							applyCycleResults(cycle, results);
+						} catch (error) {
+							if (cancelled) return;
+							setLoadError(
+								error instanceof Error
+									? error.message
+									: `Could not load results for ${cycle.name}.`,
+							);
+						}
+					}),
+				).finally(() => {
+					if (!cancelled) setResultsLoading(false);
+				});
+				return cycleRows;
+			})
+			.catch((error: unknown) => {
+				if (!cancelled) {
+					setLoadError(
+						error instanceof Error
+							? error.message
+							: "Could not load evaluation periods.",
+					);
+					setPeriods([]);
+					setPeriodsLoading(false);
+					setResultsLoading(false);
+				}
+				return null;
+			});
+		const groupsRequest = listAdminGroups()
+			.then((groupRows) => {
+				const groupsWithoutResults = groupRows.map((group) => ({
 					id: group.id,
 					name: group.name,
 					subject: group.subject,
@@ -118,48 +204,39 @@ export default function AdminDashboard() {
 						ratings: [] as RatingSummary[],
 					})),
 				}));
-				for (const { cycle, results } of resultRows) {
-					for (const result of results.students) {
-						const group = groupsWithResults.find(
-							(candidate) => candidate.id === result.groupCode,
-						);
-						const member = group?.members.find(
-							(candidate) => candidate.id === result.studentId,
-						);
-						if (!member) continue;
-						member.ratings.push(
-							...result.categories.map((rating) => ({
-								period: cycle.name,
-								subject: cycle.subject,
-								category: rating.category,
-								selfAverage: rating.selfRating,
-								groupmateAverage: rating.categoryAverage,
-								groupmateScores: [],
-								raterCount: rating.raterCount,
-							})),
-						);
-					}
+				if (!cancelled) {
+					setGroups(groupsWithoutResults);
+					groupsAreReady = true;
+					setGroupsLoading(false);
+					setSelectedGroupId((current) =>
+						current &&
+						groupsWithoutResults.some((group) => group.id === current)
+							? current
+							: null,
+					);
+					bufferedResults.forEach(({ cycle, results }) => {
+						applyCycleResults(cycle, results);
+					});
+					bufferedResults.length = 0;
 				}
-				if (cancelled) return;
-				setPeriods(cycleRows);
-				setGroups(groupsWithResults);
-				setSelectedGroupId((current) =>
-					current && groupsWithResults.some((group) => group.id === current)
-						? current
-						: null,
-				);
+				return groupsWithoutResults;
 			})
 			.catch((error: unknown) => {
-				if (cancelled) return;
-				setLoadError(
-					error instanceof Error ? error.message : "Could not load admin data.",
-				);
-				setPeriods([]);
-				setGroups([]);
-			})
-			.finally(() => {
-				if (!cancelled) setLoading(false);
+				if (!cancelled) {
+					setLoadError(
+						error instanceof Error
+							? error.message
+							: "Could not load student groups.",
+					);
+					setGroups([]);
+					groupsAreReady = true;
+					setGroupsLoading(false);
+					bufferedResults.length = 0;
+				}
+				return null;
 			});
+
+		void Promise.all([periodsRequest, groupsRequest]);
 		return () => {
 			cancelled = true;
 		};
@@ -209,6 +286,10 @@ export default function AdminDashboard() {
 	const selectedMember =
 		selectedGroup?.members.find((member) => member.id === selectedMemberId) ??
 		null;
+	const periodsBusy = periodsLoading || periodMutation !== null;
+	const creatingPeriod = periodMutation === "create";
+	const changingPeriodStatus = periodMutation === "status";
+	const archivingPeriod = periodMutation === "archive";
 
 	async function createPeriod(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -232,6 +313,8 @@ export default function AdminDashboard() {
 			return;
 		}
 
+		setPeriodMutation("create");
+		setPeriodsLoading(true);
 		try {
 			await createEvaluationPeriod({
 				subject,
@@ -247,6 +330,9 @@ export default function AdminDashboard() {
 			setFormError(
 				error instanceof Error ? error.message : "Could not create the period.",
 			);
+			setPeriodsLoading(false);
+		} finally {
+			setPeriodMutation(null);
 		}
 	}
 
@@ -273,6 +359,8 @@ export default function AdminDashboard() {
 			);
 			return;
 		}
+		setPeriodMutation("status");
+		setPeriodsLoading(true);
 		try {
 			await setEvaluationPeriodStatus(period.id, nextStatus);
 			setPeriodActionError("");
@@ -282,11 +370,16 @@ export default function AdminDashboard() {
 			setPeriodActionError(
 				error instanceof Error ? error.message : "Could not update the period.",
 			);
+			setPeriodsLoading(false);
+		} finally {
+			setPeriodMutation(null);
 		}
 	}
 
 	async function confirmArchivePeriod() {
 		if (!pendingDeletePeriod) return;
+		setPeriodMutation("archive");
+		setPeriodsLoading(true);
 		try {
 			await setEvaluationPeriodStatus(pendingDeletePeriod.id, "Archived");
 			setPendingDeletePeriod(null);
@@ -297,6 +390,9 @@ export default function AdminDashboard() {
 					? error.message
 					: "Could not archive the period.",
 			);
+			setPeriodsLoading(false);
+		} finally {
+			setPeriodMutation(null);
 		}
 	}
 
@@ -325,7 +421,15 @@ export default function AdminDashboard() {
 							: "Data is requested from Apps Script. Browser writes remain disabled until deployment, authentication, CORS, and unauthorized-access checks are complete."}
 					</span>
 				</div>
-				{loading && <p role="status">Loading administrator data…</p>}
+				{(periodsLoading || groupsLoading || resultsLoading) && (
+					<span
+						aria-label="Loading administrator data"
+						className="visually-hidden"
+						role="status"
+					>
+						Loading administrator data
+					</span>
+				)}
 				{loadError && (
 					<p className="form-error" role="alert">
 						{loadError}
@@ -363,7 +467,7 @@ export default function AdminDashboard() {
 							<button
 								aria-label="Create Evaluation Period"
 								className="admin-create-trigger"
-								disabled={!browserWritesAreEnabled || loading}
+								disabled={!browserWritesAreEnabled || periodsBusy}
 								onClick={() => {
 									setFormError("");
 									setCreateDialogOpen(true);
@@ -390,7 +494,7 @@ export default function AdminDashboard() {
 							</button>
 						</div>
 						<div className="admin-table-wrap">
-							<table className="admin-table">
+							<table aria-busy={periodsBusy} className="admin-table">
 								<thead>
 									<tr>
 										<th scope="col">Subject</th>
@@ -401,76 +505,124 @@ export default function AdminDashboard() {
 									</tr>
 								</thead>
 								<tbody>
-									{periods.map((period) => (
-										<tr key={period.id}>
-											<td data-label="Subject">{period.subject}</td>
-											<td data-label="Period">{period.name}</td>
-											<td data-label="Categories">
-												<div className="admin-category-list">
-													{period.categories.map((id) => (
-														<span key={id}>
-															{categories.find((category) => category.id === id)
-																?.label ?? id}
-														</span>
-													))}
-												</div>
-											</td>
-											<td data-label="Status">
-												<span
-													className={`status-badge ${period.status.toLowerCase()}`}
-												>
-													{period.status}
-												</span>
-											</td>
-											<td data-label="Actions">
-												<div className="admin-row-actions">
-													{period.status !== "Archived" && (
-														<button
-															className="text-button admin-action"
-															onClick={() => requestPeriodToggle(period)}
-															disabled={!browserWritesAreEnabled}
-															type="button"
-														>
-															{period.status === "Open"
-																? "Close period"
-																: "Open period"}
-														</button>
-													)}
-													{period.status === "Closed" && (
-														<button
-															aria-label={`Archive ${period.name}`}
-															className="admin-delete-button"
-															disabled={!browserWritesAreEnabled}
-															onClick={() => setPendingDeletePeriod(period)}
-															type="button"
-														>
-															<svg
+									{periodsBusy
+										? ["period-one", "period-two", "period-three"].map(
+												(rowKey) => (
+													<tr key={rowKey}>
+														<td>
+															<span
 																aria-hidden="true"
-																fill="none"
-																height="18"
-																viewBox="0 0 24 24"
-																width="18"
-															>
-																<path
-																	d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"
-																	stroke="currentColor"
-																	strokeLinecap="round"
-																	strokeLinejoin="round"
-																	strokeWidth="1.6"
+																className="skeleton admin-skeleton-line admin-skeleton-subject"
+															/>
+														</td>
+														<td>
+															<span
+																aria-hidden="true"
+																className="skeleton admin-skeleton-line admin-skeleton-period"
+															/>
+														</td>
+														<td>
+															<div className="admin-skeleton-categories">
+																<span
+																	aria-hidden="true"
+																	className="skeleton admin-skeleton-pill"
 																/>
-															</svg>
-														</button>
-													)}
-												</div>
-											</td>
-										</tr>
-									))}
-									{periods.length === 0 && (
+																<span
+																	aria-hidden="true"
+																	className="skeleton admin-skeleton-pill admin-skeleton-pill-short"
+																/>
+															</div>
+														</td>
+														<td>
+															<span
+																aria-hidden="true"
+																className="skeleton admin-skeleton-status"
+															/>
+														</td>
+														<td>
+															<div className="admin-skeleton-actions">
+																<span
+																	aria-hidden="true"
+																	className="skeleton admin-skeleton-action"
+																/>
+																<span
+																	aria-hidden="true"
+																	className="skeleton admin-skeleton-delete"
+																/>
+															</div>
+														</td>
+													</tr>
+												),
+											)
+										: periods.map((period) => (
+												<tr key={period.id}>
+													<td data-label="Subject">{period.subject}</td>
+													<td data-label="Period">{period.name}</td>
+													<td data-label="Categories">
+														<div className="admin-category-list">
+															{period.categories.map((id) => (
+																<span key={id}>
+																	{categories.find(
+																		(category) => category.id === id,
+																	)?.label ?? id}
+																</span>
+															))}
+														</div>
+													</td>
+													<td data-label="Status">
+														<span
+															className={`status-badge ${period.status.toLowerCase()}`}
+														>
+															{period.status}
+														</span>
+													</td>
+													<td data-label="Actions">
+														<div className="admin-row-actions">
+															{period.status !== "Archived" && (
+																<button
+																	className="text-button admin-action"
+																	onClick={() => requestPeriodToggle(period)}
+																	disabled={!browserWritesAreEnabled}
+																	type="button"
+																>
+																	{period.status === "Open"
+																		? "Close period"
+																		: "Open period"}
+																</button>
+															)}
+															{period.status === "Closed" && (
+																<button
+																	aria-label={`Archive ${period.name}`}
+																	className="admin-delete-button"
+																	disabled={!browserWritesAreEnabled}
+																	onClick={() => setPendingDeletePeriod(period)}
+																	type="button"
+																>
+																	<svg
+																		aria-hidden="true"
+																		fill="none"
+																		height="18"
+																		viewBox="0 0 24 24"
+																		width="18"
+																	>
+																		<path
+																			d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"
+																			stroke="currentColor"
+																			strokeLinecap="round"
+																			strokeLinejoin="round"
+																			strokeWidth="1.6"
+																		/>
+																	</svg>
+																</button>
+															)}
+														</div>
+													</td>
+												</tr>
+											))}
+									{!periodsBusy && periods.length === 0 && (
 										<tr>
 											<td className="admin-empty-row" colSpan={5}>
-												{loading
-													? "Loading evaluation periods…"
-													: "No evaluation periods found."}
+												No evaluation periods found.
 											</td>
 										</tr>
 									)}
@@ -526,24 +678,45 @@ export default function AdminDashboard() {
 								aria-label="Student groups"
 							>
 								<h3>Groups</h3>
-								{filteredGroups.map((group) => (
-									<button
-										aria-pressed={selectedGroupId === group.id}
-										className={`admin-group-row${selectedGroupId === group.id ? " selected" : ""}`}
-										key={group.id}
-										onClick={() => {
-											setSelectedGroupId(group.id);
-											setSelectedMemberId(null);
-										}}
-										type="button"
+								{groupsLoading ? (
+									<div
+										aria-label="Loading student groups"
+										className="admin-group-list-skeleton"
+										role="status"
 									>
-										<strong>{group.name}</strong>
-										<span>
-											{group.subject} · {group.members.length} members
-										</span>
-									</button>
-								))}
-								{filteredGroups.length === 0 && (
+										{[
+											"group-one",
+											"group-two",
+											"group-three",
+											"group-four",
+										].map((groupKey) => (
+											<span
+												aria-hidden="true"
+												className="skeleton admin-results-skeleton-member"
+												key={groupKey}
+											/>
+										))}
+									</div>
+								) : (
+									filteredGroups.map((group) => (
+										<button
+											aria-pressed={selectedGroupId === group.id}
+											className={`admin-group-row${selectedGroupId === group.id ? " selected" : ""}`}
+											key={group.id}
+											onClick={() => {
+												setSelectedGroupId(group.id);
+												setSelectedMemberId(null);
+											}}
+											type="button"
+										>
+											<strong>{group.name}</strong>
+											<span>
+												{group.subject} · {group.members.length} members
+											</span>
+										</button>
+									))
+								)}
+								{!groupsLoading && filteredGroups.length === 0 && (
 									<p className="admin-empty-state">
 										No groups found. Try adjusting your search or subject
 										filter.
@@ -551,8 +724,21 @@ export default function AdminDashboard() {
 								)}
 							</section>
 
-							<section className="admin-result-detail" aria-live="polite">
-								{selectedGroup ? (
+							<section
+								aria-label="Group and student details"
+								aria-live="polite"
+								className="admin-result-detail"
+							>
+								{groupsLoading ? (
+									<div
+										aria-label="Loading group details"
+										className="admin-result-detail-skeleton"
+										role="status"
+									>
+										<span className="skeleton admin-results-skeleton-heading" />
+										<span className="skeleton admin-results-skeleton-line" />
+									</div>
+								) : selectedGroup ? (
 									<>
 										<div className="admin-section-heading">
 											<div>
@@ -571,6 +757,7 @@ export default function AdminDashboard() {
 										{selectedMember ? (
 											<StudentRatings
 												member={selectedMember}
+												loadingResults={resultsLoading}
 												groupmateNames={selectedGroup.members
 													.filter((member) => member.id !== selectedMember.id)
 													.map((member) => member.name)}
@@ -621,8 +808,12 @@ export default function AdminDashboard() {
 			</section>
 			<dialog
 				aria-labelledby="create-period-title"
+				aria-busy={creatingPeriod}
 				className="admin-create-dialog"
-				onCancel={() => setCreateDialogOpen(false)}
+				onCancel={(event) => {
+					if (creatingPeriod) event.preventDefault();
+					else setCreateDialogOpen(false);
+				}}
 				onClose={() => setCreateDialogOpen(false)}
 				ref={createDialogRef}
 			>
@@ -635,6 +826,7 @@ export default function AdminDashboard() {
 						<button
 							aria-label="Close dialog"
 							className="admin-dialog-close"
+							disabled={creatingPeriod}
 							onClick={() => setCreateDialogOpen(false)}
 							type="button"
 						>
@@ -651,6 +843,7 @@ export default function AdminDashboard() {
 								Subject
 								<select
 									className="field-control admin-select"
+									disabled={creatingPeriod}
 									onChange={(event) => {
 										const selected = subjects.find(
 											(item) => item === event.currentTarget.value,
@@ -674,6 +867,7 @@ export default function AdminDashboard() {
 								<input
 									autoFocus
 									className="field-control"
+									disabled={creatingPeriod}
 									maxLength={80}
 									onChange={(event) => setPeriodName(event.target.value)}
 									placeholder="e.g. Midterms or Finals"
@@ -689,6 +883,7 @@ export default function AdminDashboard() {
 									<label className="admin-checkbox" key={category.id}>
 										<input
 											checked={selectedCategories.includes(category.id)}
+											disabled={creatingPeriod}
 											onChange={(event) => {
 												setSelectedCategories((current) =>
 													event.target.checked
@@ -712,6 +907,7 @@ export default function AdminDashboard() {
 						<div className="admin-dialog-actions">
 							<button
 								className="button secondary"
+								disabled={creatingPeriod}
 								onClick={() => setCreateDialogOpen(false)}
 								type="button"
 							>
@@ -719,10 +915,10 @@ export default function AdminDashboard() {
 							</button>
 							<button
 								className="button primary"
-								disabled={!browserWritesAreEnabled}
+								disabled={!browserWritesAreEnabled || creatingPeriod}
 								type="submit"
 							>
-								Create period
+								{creatingPeriod ? "Creating…" : "Create period"}
 							</button>
 						</div>
 					</form>
@@ -730,8 +926,12 @@ export default function AdminDashboard() {
 			</dialog>
 			<dialog
 				aria-labelledby="period-action-title"
+				aria-busy={changingPeriodStatus}
 				className="admin-create-dialog admin-period-action-dialog"
-				onCancel={() => setPendingPeriod(null)}
+				onCancel={(event) => {
+					if (changingPeriodStatus) event.preventDefault();
+					else setPendingPeriod(null);
+				}}
 				onClose={() => setPendingPeriod(null)}
 				ref={periodActionDialogRef}
 			>
@@ -748,6 +948,7 @@ export default function AdminDashboard() {
 						<button
 							aria-label="Close dialog"
 							className="admin-dialog-close"
+							disabled={changingPeriodStatus}
 							onClick={() => setPendingPeriod(null)}
 							type="button"
 						>
@@ -768,6 +969,7 @@ export default function AdminDashboard() {
 					<div className="admin-dialog-actions">
 						<button
 							className="button secondary"
+							disabled={changingPeriodStatus}
 							onClick={() => setPendingPeriod(null)}
 							type="button"
 						>
@@ -775,20 +977,27 @@ export default function AdminDashboard() {
 						</button>
 						<button
 							className="button primary"
+							disabled={!browserWritesAreEnabled || changingPeriodStatus}
 							onClick={confirmPeriodToggle}
 							type="button"
 						>
-							{pendingPeriod?.status === "Open"
-								? "Close period"
-								: "Open period"}
+							{changingPeriodStatus
+								? "Updating…"
+								: pendingPeriod?.status === "Open"
+									? "Close period"
+									: "Open period"}
 						</button>
 					</div>
 				</div>
 			</dialog>
 			<dialog
 				aria-labelledby="delete-period-title"
+				aria-busy={archivingPeriod}
 				className="admin-create-dialog admin-delete-dialog"
-				onCancel={() => setPendingDeletePeriod(null)}
+				onCancel={(event) => {
+					if (archivingPeriod) event.preventDefault();
+					else setPendingDeletePeriod(null);
+				}}
 				onClose={() => setPendingDeletePeriod(null)}
 				ref={deleteDialogRef}
 			>
@@ -801,6 +1010,7 @@ export default function AdminDashboard() {
 						<button
 							aria-label="Close dialog"
 							className="admin-dialog-close"
+							disabled={archivingPeriod}
 							onClick={() => setPendingDeletePeriod(null)}
 							type="button"
 						>
@@ -817,6 +1027,7 @@ export default function AdminDashboard() {
 					<div className="admin-dialog-actions">
 						<button
 							className="button secondary"
+							disabled={archivingPeriod}
 							onClick={() => setPendingDeletePeriod(null)}
 							type="button"
 						>
@@ -824,11 +1035,11 @@ export default function AdminDashboard() {
 						</button>
 						<button
 							className="button primary"
-							disabled={!browserWritesAreEnabled}
+							disabled={!browserWritesAreEnabled || archivingPeriod}
 							onClick={confirmArchivePeriod}
 							type="button"
 						>
-							Archive period
+							{archivingPeriod ? "Archiving…" : "Archive period"}
 						</button>
 					</div>
 				</div>
@@ -894,10 +1105,12 @@ export default function AdminDashboard() {
 function StudentRatings({
 	member,
 	groupmateNames,
+	loadingResults,
 	onSelectRating,
 }: {
 	member: GroupMember;
 	groupmateNames: string[];
+	loadingResults: boolean;
 	onSelectRating: (rating: RatingSummary, groupmateNames: string[]) => void;
 }) {
 	return (
@@ -910,9 +1123,12 @@ function StudentRatings({
 					</p>
 				</div>
 			</div>
-			{member.ratings.length > 0 ? (
+			{member.ratings.length > 0 || loadingResults ? (
 				<div className="admin-table-wrap">
-					<table className="admin-table ratings-table">
+					<table
+						aria-busy={loadingResults}
+						className="admin-table ratings-table"
+					>
 						<thead>
 							<tr>
 								<th scope="col">Period / subject</th>
@@ -958,6 +1174,41 @@ function StudentRatings({
 									</tr>
 								);
 							})}
+							{loadingResults &&
+								["rating-one", "rating-two"].map((rowKey) => (
+									<tr key={rowKey}>
+										<td>
+											<span
+												aria-hidden="true"
+												className="skeleton admin-rating-skeleton-line"
+											/>
+										</td>
+										<td>
+											<span
+												aria-hidden="true"
+												className="skeleton admin-rating-skeleton-line admin-rating-skeleton-line-short"
+											/>
+										</td>
+										<td>
+											<span
+												aria-hidden="true"
+												className="skeleton admin-rating-skeleton-value"
+											/>
+										</td>
+										<td>
+											<span
+												aria-hidden="true"
+												className="skeleton admin-rating-skeleton-value"
+											/>
+										</td>
+										<td>
+											<span
+												aria-hidden="true"
+												className="skeleton admin-rating-skeleton-value"
+											/>
+										</td>
+									</tr>
+								))}
 						</tbody>
 					</table>
 				</div>

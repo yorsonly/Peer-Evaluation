@@ -67,6 +67,52 @@
 	cursor: pointer;
 }
 
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	clip-path: inset(50%);
+}
+
+.skeleton {
+	position: relative;
+	display: block;
+	overflow: hidden;
+	border-radius: 4px;
+	background: #eeede8;
+}
+
+.skeleton::after {
+	position: absolute;
+	inset: 0;
+	transform: translateX(-100%);
+	background: linear-gradient(
+		100deg,
+		transparent 20%,
+		rgb(255 255 255 / 78%) 48%,
+		transparent 76%
+	);
+	animation: skeleton-shimmer 1.65s ease-in-out infinite;
+	content: "";
+}
+
+@keyframes skeleton-shimmer {
+	100% {
+		transform: translateX(100%);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.skeleton::after {
+		transform: none;
+		animation: none;
+		opacity: 0.55;
+	}
+}
+
 .workspace {
 	width: min(1280px, 100%);
 	min-height: calc(100vh - var(--topbar-height));

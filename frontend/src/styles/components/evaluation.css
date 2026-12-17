@@ -143,6 +143,103 @@ h2 {
 	font-weight: 600;
 }
 
+.evaluation-loading-skeleton {
+	min-width: 0;
+}
+
+.evaluation-skeleton-tabs {
+	display: flex;
+	align-items: center;
+	gap: 28px;
+	margin-top: 34px;
+	border-bottom: 1px solid var(--line);
+}
+
+.evaluation-skeleton-tab {
+	width: 126px;
+	height: 48px;
+	border-radius: 0;
+}
+
+.evaluation-skeleton-tab-short {
+	width: 92px;
+}
+
+.evaluation-skeleton-progress {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: 10px 20px;
+	padding: 28px 0 16px;
+}
+
+.evaluation-skeleton-progress-label {
+	width: 92px;
+	height: 11px;
+}
+
+.evaluation-skeleton-progress-label-short {
+	width: 74px;
+	justify-self: end;
+}
+
+.evaluation-skeleton-progress-track {
+	height: 4px;
+	grid-column: 1 / -1;
+}
+
+.evaluation-skeleton-question {
+	min-height: 330px;
+	display: flex;
+	align-items: flex-start;
+	flex-direction: column;
+	gap: 14px;
+	padding: 32px 0 28px;
+	border-bottom: 1px solid var(--line);
+}
+
+.evaluation-skeleton-question-count {
+	width: 174px;
+	height: 10px;
+	margin-bottom: 6px;
+}
+
+.evaluation-skeleton-question-line {
+	width: min(100%, 680px);
+	height: 30px;
+}
+
+.evaluation-skeleton-question-line-short {
+	width: min(72%, 490px);
+}
+
+.evaluation-skeleton-description {
+	width: min(52%, 340px);
+	height: 12px;
+	margin: 2px 0 12px;
+}
+
+.evaluation-skeleton-control {
+	width: min(100%, 620px);
+	height: 62px;
+	margin-top: auto;
+}
+
+.evaluation-skeleton-actions {
+	display: flex;
+	justify-content: space-between;
+	gap: 16px;
+	margin-top: 22px;
+}
+
+.evaluation-skeleton-button {
+	width: 112px;
+	height: 42px;
+}
+
+.evaluation-skeleton-button-primary {
+	width: 152px;
+}
+
 .question-card {
 	min-height: 330px;
 	padding: 32px 0 28px;
@@ -159,7 +256,8 @@ h2 {
 }
 
 .question-card h3 {
-	max-width: 560px;
+	width: 100%;
+	max-width: none;
 	margin-bottom: 12px;
 	font-size: clamp(23px, 2.7vw, 32px);
 	font-weight: 500;

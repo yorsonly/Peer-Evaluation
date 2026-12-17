@@ -77,6 +77,20 @@
 		margin-top: 24px;
 	}
 
+	.evaluation-skeleton-tabs {
+		gap: 12px;
+		margin-top: 24px;
+	}
+
+	.evaluation-skeleton-tab {
+		width: 88px;
+		height: 44px;
+	}
+
+	.evaluation-skeleton-tab-short {
+		width: 70px;
+	}
+
 	.category-tabs button {
 		font-size: 11px;
 	}
@@ -84,6 +98,23 @@
 	.question-card {
 		min-height: 0;
 		padding-top: 26px;
+	}
+
+	.evaluation-skeleton-question {
+		min-height: 300px;
+		padding-top: 26px;
+	}
+
+	.evaluation-skeleton-question-line {
+		height: 23px;
+	}
+
+	.evaluation-skeleton-description {
+		width: 82%;
+	}
+
+	.evaluation-skeleton-control {
+		height: 56px;
 	}
 
 	.panel-actions {

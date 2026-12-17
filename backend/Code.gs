@@ -16,6 +16,16 @@ const PEERTRACK_SUBJECT_CATEGORIES_ = {
   "Capstone 2": ["FINALSOFTWAREPROJECTCOMPLETION", "RESEARCH"],
   "Software Engineering 2": ["FINALSOFTWAREPROJECTCOMPLETION", "RESEARCH"]
 };
+
+function canonicalSubject_(value) {
+  const subject = String(value || "").trim();
+  if (PEERTRACK_SUBJECTS_.indexOf(subject) !== -1) return subject;
+  const separator = subject.lastIndexOf("|");
+  if (separator === -1) return subject;
+  const label = subject.slice(separator + 1).trim();
+  return PEERTRACK_SUBJECTS_.indexOf(label) !== -1 ? label : subject;
+}
+
 const PEERTRACK_CATEGORY_IDS_ = {
   REQUIREMENTSANDPLANNING: "requirements-and-planning",
   DESIGNANDDEVELOPMENT: "design-and-development",
@@ -188,7 +198,7 @@ function createCycle_(request, actor) {
   return withScriptLock_(function() {
     const cycles = getAllRecords_("Evaluation Cycles");
     const duplicate = cycles.some(function(cycle) {
-      return String(cycle.COURSE).trim().toLowerCase() === subject.toLowerCase() &&
+      return canonicalSubject_(cycle.COURSE).toLowerCase() === subject.toLowerCase() &&
         String(cycle.PERIOD).trim().toLowerCase() === name.toLowerCase();
     });
     if (duplicate) {
@@ -324,7 +334,7 @@ function setCycleStatus_(request, actor) {
     if (nextStatus === "OPEN") {
       const otherOpen = getAllRecords_("Evaluation Cycles").some(function(candidate) {
         return String(candidate["CYCLE ID"]) !== cycleId &&
-          String(candidate.COURSE) === String(cycle.COURSE) &&
+          canonicalSubject_(candidate.COURSE) === canonicalSubject_(cycle.COURSE) &&
           String(candidate.STATUS).toUpperCase() === "OPEN";
       });
       if (otherOpen) {
@@ -357,7 +367,7 @@ function listStudentGroups_(student) {
 
   const members = getAllRecords_("Students").filter(function(candidate) {
     return String(candidate["TEAM CODE"] || "").trim() === teamCode &&
-      String(candidate.COURSE || "").trim() === String(studentRecord.COURSE || "").trim();
+      canonicalSubject_(candidate.COURSE) === canonicalSubject_(studentRecord.COURSE);
   }).map(publicRosterStudent_);
   const group = getAllRecords_("Groups").find(function(candidate) {
     return String(candidate["GROUP CODE"] || "").trim() === teamCode;
@@ -563,7 +573,7 @@ function listCycleQuestionsForStudent_(cycleId, student) {
 function getStudentEvaluationDashboard_(student) {
   const groups = listStudentGroups_(student);
   const cycles = getAllRecords_("Evaluation Cycles").filter(function(cycle) {
-    return String(cycle.COURSE || "").trim() === String(student.subject || "").trim() &&
+    return canonicalSubject_(cycle.COURSE) === canonicalSubject_(student.subject) &&
       String(cycle.STATUS || "").toUpperCase() === "OPEN";
   });
   if (cycles.length > 1) {
@@ -867,8 +877,8 @@ function validateEvaluationTarget_(cycleId, targetId, student, requireOpen) {
   }
   if (!String(evaluator["TEAM CODE"] || "").trim() ||
       String(evaluator["TEAM CODE"] || "").trim() !== String(target["TEAM CODE"] || "").trim() ||
-      String(evaluator.COURSE || "").trim() !== String(target.COURSE || "").trim() ||
-      String(target.COURSE || "").trim() !== String(cycle.COURSE || "").trim()) {
+      canonicalSubject_(evaluator.COURSE) !== canonicalSubject_(target.COURSE) ||
+      canonicalSubject_(target.COURSE) !== canonicalSubject_(cycle.COURSE)) {
     throw apiException_("FORBIDDEN", "Evaluations are limited to students in the same project group.");
   }
   return { cycle: cycle, target: target };
@@ -878,7 +888,7 @@ function getCycleForStudent_(cycleId, student) {
   if (!cycleId) throw apiException_("VALIDATION", "A cycle ID is required.");
   const cycle = findRecord_("Evaluation Cycles", "CYCLE ID", cycleId, false);
   if (!cycle) throw apiException_("NOT_FOUND", "Evaluation period not found.");
-  if (String(cycle.COURSE).trim() !== String(student.subject).trim()) {
+  if (canonicalSubject_(cycle.COURSE) !== canonicalSubject_(student.subject)) {
     throw apiException_("FORBIDDEN", "This evaluation period is not for your subject.");
   }
   return cycle;
@@ -966,7 +976,7 @@ function calculateCycleResults_(cycleId) {
     }
   });
   const students = getAllRecords_("Students").filter(function(student) {
-    return String(student.COURSE || "").trim() === String(cycle.COURSE || "").trim();
+    return canonicalSubject_(student.COURSE) === canonicalSubject_(cycle.COURSE);
   });
   const categories = [];
   cycleQuestions.forEach(function(question) {
