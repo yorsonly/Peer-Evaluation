@@ -1,53 +1,183 @@
 # PeerTrack
 Technopreneurship Peer Evaluation System
 
-PeerTrack is a prototype peer-evaluation system for CIT-U classes. The planned production
-architecture uses roster-backed institutional authentication, server-side sessions,
-immutable cycle question snapshots, and role-based reporting.
+PeerTrack is a peer-evaluation system prototype for CIT-U. The frontend is React,
+TypeScript, and Vite. The backend uses Google Apps Script and Google Sheets.
 
-## Current implementation
+## Current status
 
-- Flyway PostgreSQL baseline schema
-- Configurable evaluation policy and server-side submission validation
-- Unit tests for rating averages, justification rules, and submission window checks
-- React/Vite mock login, registration, profile, dashboard, evaluation workflow, and an admin UI preview for periods and results
-- Docker Compose local PostgreSQL setup
+- Student sign-in, session restoration, group/cycle/question loading, draft saving, and
+  submission are wired to the typed Apps Script API service. Student questions and
+  categories come from cycle snapshots rather than frontend fixtures.
+- The admin dashboard loads periods, groups, and computed results through the API. Admin
+  routes require a restored session whose roster role is `ADMIN`.
+- The frontend test suite uses mocked API responses. The Apps Script mock suite checks
+  backend validation and spreadsheet operations.
+- No live Apps Script deployment or Google spreadsheet was available for this work, so
+  end-to-end persistence, deployment CORS, authentication, and unauthorized access have
+  not been verified. Do not treat the browser integration as production-ready.
+- Browser authentication and writes remain disabled unless
+  `VITE_PEERTRACK_BROWSER_WRITES_ENABLED=true` is explicitly set. Keep it unset until
+  the dedicated deployment/security checks below pass. Repository tests do not require
+  this flag in normal development.
+- No spreadsheet data is changed by repository setup, builds, or tests.
 
-The frontend demo does not connect to the backend or a database. Login accepts any valid
-email and non-empty password; registration and profile changes are temporary. Ratings and
-drafts remain in memory for the current browser session. Its sample questions are not an
-approved course rubric. The admin preview also keeps period changes in memory and shows no
-student results; trusted admin authentication and connected admin APIs are not implemented.
-Administrators must enter and approve 10 questions per category before a real cycle can be
-published.
+## Frontend development
 
-## Quick start
-
-### Backend
-
-```powershell
-docker compose up -d postgres
-cd backend
-.\gradlew.bat test
-.\gradlew.bat bootRun
-```
-
-The local Spring profile connects to the PostgreSQL service on `localhost:5432`.
-Its development defaults match `docker-compose.yml`; set `SPRING_DATASOURCE_URL`,
-`SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` to override them.
-Wait for PostgreSQL to finish starting before running `bootRun`.
-
-### Frontend
-
-```powershell
+```sh
 cd frontend
 npm install
 npm run dev
 ```
 
-The frontend runs at `http://localhost:5173`; the backend convention is `/api`.
-The admin UI preview is available directly at `http://localhost:5173/admin`.
+The app runs at `http://localhost:5173`; the admin preview is at
+`http://localhost:5173/admin`.
 
-Use `student@peertrack.test` and `peertrack123` to sign in to the local demo. The
-frontend accepts any valid email with this demo password; authentication is not
-connected to the backend.
+Set `VITE_PEERTRACK_API_URL` in `frontend/.env.local` to the Apps Script web app URL.
+Keep `VITE_PEERTRACK_BROWSER_WRITES_ENABLED` unset while authentication, deployment,
+CORS, and unauthorized-access behavior are unverified.
+Do not put credentials, verification tokens, or student data in frontend environment
+variables.
+
+## Sheets schema and setup
+
+The canonical application tabs are `Students`, `Groups`, `Question Bank`,
+`Evaluation Cycles`, `CycleQuestions`, `Ratings`, `Results Summary`, `Evaluations`, and
+`AuthSessions`. `QuestionBank`, `EvaluationCycles`, and `ResultsSummary` are preserved
+legacy tabs and are never treated as active tables. Setup reports them and will not
+create a missing canonical tab beside its legacy duplicate automatically.
+
+`getPeerTrackSheetReport()` is read-only. `setupPeerTrackSheets()` adds missing headers
+at the end of existing headers and creates genuinely missing tabs when safe. It never
+deletes or renames tabs, reorders columns, clears rows, or touches the legacy `PASSWORD`
+column. Run setup and migrations only against a dedicated test spreadsheet until their
+reports have been reviewed.
+
+The schema additions are:
+
+- **Students:** `PASSWORD HASH`, `ACCOUNT STATUS`, `ROLE`, `EMAIL VERIFIED AT`,
+  verification-token hash/expiry/send timestamps, and created/updated timestamps.
+- **Groups:** `SUBJECT`.
+- **Question Bank:** `POSITION`, `ACTIVE`.
+- **Evaluation Cycles:** `OPEN AT`, `CLOSES AT`, `CREATED BY`, `UPDATED BY`, timestamps.
+- **CycleQuestions:** `CYCLE ID`, `CYCLE QUESTION ID`, `QUESTION ID`, `CATEGORY`,
+  `POSITION`, `TYPE`, `REQUIRED`, `QUESTION TEXT SNAPSHOT`, and `MIGRATION STATUS`.
+  A snapshot preserves the exact question used by that cycle.
+- **Ratings:** `EVALUATION ID`, `CYCLE QUESTION ID`, `UPDATED AT`.
+- **Evaluations:** cycle/evaluator/target IDs, draft/submitted status, feedback, and timestamps.
+- **AuthSessions:** hashed session token, student ID, expiry, revocation, and created time.
+- **Results Summary:** existing derived-data tab; the current result API computes from
+  submitted `Evaluations` and `Ratings` without rewriting existing summary rows. No
+  final-rating formula is implemented.
+
+The four rating categories are **Requirements and Planning**, **Design and Development**,
+**Final Software Project Completion**, and **Research**. Capstone 1 and Software
+Engineering 1 use the first two; Capstone 2 and Software Engineering 2 use the latter two.
+The Question Bank contains 40 numeric `RATING` questions and one `TEXT` Overall Feedback
+question. Cycle creation snapshots exactly 10 active `RATING` questions per selected
+category. Feedback is optional unless the numeric average is below 7.5; it never
+contributes to numeric results. If the existing Question Bank has no populated
+`POSITION` values, snapshot positions are derived by category from the existing row
+order; the Question Bank cells themselves are not changed. Populated positions must be
+positive integers and unique within each rating category.
+
+The existing `PASSWORD` column and its values are intentionally untouched and are never
+read or written by the new authentication code. New passwords are stored only as salted
+PBKDF2-HMAC-SHA-256 hashes. The Apps Script implementation uses 600,000 iterations;
+the HMAC/SHA-256 rounds run in JavaScript with precomputed HMAC pad states, avoiding an
+Apps Script Utilities call on every iteration. Run `testPasswordHasher()` for quick
+reference-vector checks, then run `testPasswordHasherProductionOnce()` once to verify
+the 600,000-iteration output and measure runtime in Apps Script. Authentication endpoints
+fail closed unless Script Property `AUTH_ENABLED` is exactly `true`. Roster matching uses
+`EMAIL` and `STUDENT ID`; configure `CITU_EMAIL_DOMAIN` and `SPREADSHEET_ID` in Script
+Properties before testing. Keep `AUTH_ENABLED` unset in production. In the isolated test
+project, set it to `true` only after the hasher, deployment, and browser transport checks
+pass and test roster rows are prepared.
+
+Registration calls `MailApp.sendEmail()` once after it writes the pending registration
+fields. `VERIFY SENT AT` is currently recorded before the email call, so it records the
+attempt/cooldown time; it does not prove that MailApp accepted or delivered the message.
+The registration response is successful only when `MailApp.sendEmail()` returns normally
+on the eligible registration path. That return confirms service acceptance, not delivery
+to the inbox. `doPost()` catches exceptions and returns JSON, so an Apps Script execution
+can show **Completed** even when its JSON response is an error.
+
+Registration email diagnostics log the MailApp submission start, acceptance, or failure.
+Logs mask the recipient and never include passwords, verification tokens, or verification
+URLs. To send a separate single diagnostic message, set `EMAIL_DIAGNOSTIC_RECIPIENT` to
+the designated test inbox in the backup project's Script Properties, then run
+`testPeerTrackEmailService()` once from that project's Apps Script editor. It requires the
+same test-only `APP_ENV`, spreadsheet-ID, and confirmation properties as the editor test;
+it sends one message per invocation and reports `acceptedByMailApp` plus any sanitized
+error. Acceptance is not delivery confirmation. This function does not modify Sheets.
+
+No `appsscript.json` manifest is included in this repository, so the actual project's
+OAuth scopes cannot be confirmed here. If its manifest explicitly sets `oauthScopes`, it
+must include `https://www.googleapis.com/auth/script.send_mail`; the deploying account
+must also authorize the requested MailApp permission.
+
+## Current Apps Script API
+
+Requests use JSON `{ "action": "...", ... }` bodies sent as `text/plain` to `doPost`.
+Successful responses use `{ "success": true, "data": ... }`; errors use
+`{ "success": false, "error": { "code": "...", "message": "..." } }`.
+
+- `GET ?action=health`
+- `POST auth.register`, `auth.login`, `auth.logout`, `auth.me`
+- `GET ?action=auth.verify&token=...`
+- `POST admin.cycles.list`, `admin.cycles.create`, `admin.cycles.setStatus`
+- `POST student.groups.list`, `student.profile`
+- `POST admin.groups.list`, `admin.questions.list`
+- `POST questions.forCycle`
+- `POST evaluations.dashboard`, `evaluations.get`, `evaluations.saveDraft`,
+  `evaluations.submit`
+- `POST admin.results.cycle`
+
+Administrator operations require an active session and `ROLE=ADMIN` on the roster row.
+Student evaluation operations verify the session, subject, group membership, open cycle,
+no-self-rating rule, rating range/step, required answers, duplicate evaluation, and
+submitted immutability. Keep `AUTH_ENABLED` unset until the hasher, email flow, and
+deployment access checks pass.
+
+The `CycleQuestions` migration appends `CYCLE QUESTION ID` if absent, assigns IDs only
+where missing, and preserves existing values and row order. It repairs a blank Ratings
+reference only when `(CYCLE ID, QUESTION ID)` resolves to exactly one snapshot. Missing,
+ambiguous, duplicate, or mismatched references are reported and not guessed. Existing
+incomplete/outdated snapshots are marked `LEGACY_REVIEW` and excluded from live
+evaluation/results; new cycle snapshots are `ACTIVE`. Review every migration report
+before deciding whether any legacy rows need manual remediation. The older compact-name
+tabs and their differing contents remain untouched.
+
+Local verification is not live verification. `backend/backend.test.cjs` runs an
+in-memory Apps Script/Sheets mock, and frontend tests mock API responses. They do not
+prove that a deployed web app can read/write the actual spreadsheet.
+
+For a dedicated test Apps Script project, set Script Properties `APP_ENV=test`,
+`SPREADSHEET_ID` and `TEST_SPREADSHEET_ID` to the same test spreadsheet ID,
+`PRODUCTION_SPREADSHEET_ID` to the production spreadsheet ID, and
+`DEV_TEST_CONFIRMATION` to exactly
+`I CONFIRM THIS IS A NON-PRODUCTION SPREADSHEET`. Leave `AUTH_ENABLED` unset.
+
+Run these functions in order:
+
+1. `getPeerTrackSheetReport()` — inspect current canonical and preserved legacy tabs.
+2. `setupPeerTrackSheets()` — add only missing headers/tabs in the test spreadsheet.
+3. `getPeerTrackSheetReport()` — review all remaining missing headers and blocked tabs.
+4. `migrateCycleQuestionIds()` — review its generated IDs, reference repairs, and
+   unresolved/ambiguous-reference report.
+5. `testEditorEvaluationRoundTrip()` — verify backend draft, submit, and result
+   persistence in the dedicated test spreadsheet. It creates uniquely tagged temporary
+   records and deletes only records matching those generated IDs.
+
+Do not run these destructive-capable setup/migration/test operations against production.
+After the editor round-trip, inspect the test spreadsheet to confirm saved records and
+cleanup. The round-trip has not been run from this repository environment.
+
+## Before production
+
+Confirm the official CIT-U email domain, verification-email delivery, admin provisioning,
+and final-rating formula. The source of self-ratings is unresolved: peer evaluations
+reject self-ratings, so the result API currently returns `selfRating: null` rather than
+inventing a separate self-assessment flow. Permitted profile/group update fields are
+also undefined. Browser CORS, email delivery, and the protected end-to-end flows still
+require verification against the dedicated test deployment.

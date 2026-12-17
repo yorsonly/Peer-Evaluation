@@ -1,0 +1,165 @@
+import { afterEach, expect, it, vi } from "vitest";
+
+afterEach(() => {
+	vi.unstubAllEnvs();
+	vi.unstubAllGlobals();
+	vi.resetModules();
+});
+
+it("keeps browser writes disabled by default", async () => {
+	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
+	const fetchMock = vi.fn();
+	vi.stubGlobal("fetch", fetchMock);
+	const api = await import("./peerTrackApi");
+
+	expect(api.browserWritesEnabled()).toBe(false);
+	await expect(
+		api.registerStudent({ email: "student@cit.edu", password: "example-pass" }),
+	).rejects.toThrow("Browser database writes are disabled");
+	expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("uses the returned session token for protected period requests", async () => {
+	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
+	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
+	const fetchMock = vi
+		.fn()
+		.mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					success: true,
+					data: {
+						accessToken: "session-token",
+						expiresAt: "2026-12-17T12:00:00.000Z",
+						student: {
+							studentId: "student-1",
+							name: "Maya Chen",
+							email: "maya@cit.edu",
+							subject: "Capstone 1",
+							section: "A",
+							teamCode: "TEAM-1",
+							role: "ADMIN",
+						},
+					},
+				}),
+				{ status: 200 },
+			),
+		)
+		.mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					success: true,
+					data: [
+						{
+							id: "cycle-1",
+							subject: "Capstone 1",
+							name: "Midterms",
+							categories: ["documentation"],
+							status: "Closed",
+						},
+					],
+				}),
+				{ status: 200 },
+			),
+		);
+	vi.stubGlobal("fetch", fetchMock);
+
+	const api = await import("./peerTrackApi");
+	await api.loginStudent({ email: "maya@cit.edu", password: "example-pass" });
+	const periods = await api.listEvaluationPeriods();
+
+	expect(periods[0]?.name).toBe("Midterms");
+	expect(
+		JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string),
+	).toMatchObject({
+		action: "admin.cycles.list",
+		accessToken: "session-token",
+	});
+	expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
+		"Content-Type": "text/plain;charset=utf-8",
+	});
+});
+
+it("surfaces API validation errors", async () => {
+	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
+	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
+	vi.stubGlobal(
+		"fetch",
+		vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					success: false,
+					error: { code: "VALIDATION", message: "Select a category." },
+				}),
+				{ status: 200 },
+			),
+		),
+	);
+
+	const api = await import("./peerTrackApi");
+	await expect(
+		api.registerStudent({ email: "student@cit.edu", password: "example-pass" }),
+	).rejects.toThrow("Select a category.");
+});
+
+it("sends saved cycle-question answers with the signed-in session", async () => {
+	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
+	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
+	const fetchMock = vi
+		.fn()
+		.mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					success: true,
+					data: {
+						accessToken: "session-token",
+						expiresAt: "2026-12-17T12:00:00.000Z",
+						student: {
+							studentId: "student-1",
+							name: "Maya Chen",
+							email: "maya@cit.edu",
+							subject: "Capstone 1",
+							section: "A",
+							teamCode: "TEAM-1",
+							role: "STUDENT",
+						},
+					},
+				}),
+				{ status: 200 },
+			),
+		)
+		.mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					success: true,
+					data: {
+						id: "evaluation-1",
+						cycleId: "cycle-1",
+						targetId: "student-2",
+						status: "DRAFT",
+						answers: [{ cycleQuestionId: "cq-1", answer: 8.5 }],
+					},
+				}),
+				{ status: 200 },
+			),
+		);
+	vi.stubGlobal("fetch", fetchMock);
+
+	const api = await import("./peerTrackApi");
+	await api.loginStudent({ email: "maya@cit.edu", password: "example-pass" });
+	await api.saveEvaluationDraft({
+		cycleId: "cycle-1",
+		targetId: "student-2",
+		answers: [{ cycleQuestionId: "cq-1", answer: 8.5 }],
+	});
+
+	expect(
+		JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string),
+	).toMatchObject({
+		action: "evaluations.saveDraft",
+		accessToken: "session-token",
+		cycleId: "cycle-1",
+		targetId: "student-2",
+		answers: [{ cycleQuestionId: "cq-1", answer: 8.5 }],
+	});
+});

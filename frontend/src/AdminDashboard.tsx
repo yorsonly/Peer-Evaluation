@@ -1,16 +1,15 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-
-type CategoryId = "documentation" | "software" | "research";
-type Subject = "Capstone 1" | "Capstone 2" | "Software Engineering";
-type PeriodStatus = "Open" | "Closed";
-
-type EvaluationPeriod = {
-	id: string;
-	subject: Subject;
-	name: string;
-	categories: CategoryId[];
-	status: PeriodStatus;
-};
+import {
+	browserWritesEnabled,
+	type CategoryId,
+	createEvaluationPeriod,
+	type EvaluationPeriod,
+	getCycleResults,
+	listAdminGroups,
+	listEvaluationPeriods,
+	type Subject,
+	setEvaluationPeriodStatus,
+} from "./api/peerTrackApi";
 
 type RatingSummary = {
 	period: string;
@@ -38,376 +37,34 @@ type GroupMember = {
 type StudentGroup = {
 	id: string;
 	name: string;
-	subject: Subject;
+	subject: string;
 	members: GroupMember[];
-};
-
-type SampleScore = {
-	category: CategoryId;
-	selfAverage: number;
-	groupmateAverage: number;
-	raterCount: number;
 };
 
 const subjects: Subject[] = [
 	"Capstone 1",
 	"Capstone 2",
-	"Software Engineering",
+	"Software Engineering 1",
+	"Software Engineering 2",
 ];
 
 const categories: { id: CategoryId; label: string }[] = [
-	{ id: "documentation", label: "Documentation" },
-	{ id: "software", label: "Software" },
+	{ id: "requirements-and-planning", label: "Requirements and Planning" },
+	{ id: "design-and-development", label: "Design and Development" },
+	{
+		id: "final-software-project-completion",
+		label: "Final Software Project Completion",
+	},
 	{ id: "research", label: "Research" },
-];
-
-function makeSampleRatings(
-	subject: Subject,
-	periods: { name: string; scores: SampleScore[] }[],
-): RatingSummary[] {
-	return periods.flatMap(({ name, scores }) =>
-		scores.map((score) => ({
-			period: name,
-			subject,
-			groupmateScores: Array.from({ length: score.raterCount }, (_, index) =>
-				Number(
-					(
-						score.groupmateAverage +
-						(index - (score.raterCount - 1) / 2) * 0.2
-					).toFixed(1),
-				),
-			),
-			...score,
-		})),
-	);
-}
-
-const previewGroups: StudentGroup[] = [
-	{
-		id: "team-aurora",
-		name: "Team Aurora",
-		subject: "Capstone 1",
-		members: [
-			{
-				id: "maya-chen",
-				name: "Maya Chen",
-				email: "maya.chen@example.test",
-				studentNumber: "S2026-0142",
-				ratings: makeSampleRatings("Capstone 1", [
-					{
-						name: "Midterms",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.4,
-								groupmateAverage: 8.1,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 8.7,
-								groupmateAverage: 8.5,
-								raterCount: 2,
-							},
-						],
-					},
-					{
-						name: "Finals",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 9.1,
-								groupmateAverage: 8.9,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 8.8,
-								groupmateAverage: 9.2,
-								raterCount: 2,
-							},
-							{
-								category: "research",
-								selfAverage: 8.2,
-								groupmateAverage: 8.6,
-								raterCount: 2,
-							},
-						],
-					},
-				]),
-			},
-			{
-				id: "liam-reyes",
-				name: "Liam Reyes",
-				email: "liam.reyes@example.test",
-				studentNumber: "S2026-0158",
-				ratings: makeSampleRatings("Capstone 1", [
-					{
-						name: "Midterms",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 7.8,
-								groupmateAverage: 8.2,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 8.9,
-								groupmateAverage: 8.6,
-								raterCount: 2,
-							},
-						],
-					},
-					{
-						name: "Finals",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.3,
-								groupmateAverage: 8.5,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 9.2,
-								groupmateAverage: 9.0,
-								raterCount: 2,
-							},
-							{
-								category: "research",
-								selfAverage: 8.1,
-								groupmateAverage: 8.4,
-								raterCount: 2,
-							},
-						],
-					},
-				]),
-			},
-			{
-				id: "noah-lim",
-				name: "Noah Lim",
-				email: "noah.lim@example.test",
-				studentNumber: "S2026-0191",
-				ratings: makeSampleRatings("Capstone 1", [
-					{
-						name: "Midterms",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.6,
-								groupmateAverage: 8.8,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 8.1,
-								groupmateAverage: 8.4,
-								raterCount: 2,
-							},
-						],
-					},
-					{
-						name: "Finals",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.9,
-								groupmateAverage: 9.1,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 8.4,
-								groupmateAverage: 8.7,
-								raterCount: 2,
-							},
-							{
-								category: "research",
-								selfAverage: 9.0,
-								groupmateAverage: 8.8,
-								raterCount: 2,
-							},
-						],
-					},
-				]),
-			},
-		],
-	},
-	{
-		id: "team-pioneer",
-		name: "Team Pioneer",
-		subject: "Capstone 2",
-		members: [
-			{
-				id: "ella-santos",
-				name: "Ella Santos",
-				email: "ella.santos@example.test",
-				studentNumber: "S2026-0214",
-				ratings: makeSampleRatings("Capstone 2", [
-					{
-						name: "Project Review",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.5,
-								groupmateAverage: 8.7,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 9.0,
-								groupmateAverage: 8.8,
-								raterCount: 2,
-							},
-							{
-								category: "research",
-								selfAverage: 8.6,
-								groupmateAverage: 8.9,
-								raterCount: 2,
-							},
-						],
-					},
-				]),
-			},
-			{
-				id: "kai-mendoza",
-				name: "Kai Mendoza",
-				email: "kai.mendoza@example.test",
-				studentNumber: "S2026-0233",
-				ratings: makeSampleRatings("Capstone 2", [
-					{
-						name: "Project Review",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.0,
-								groupmateAverage: 8.3,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 8.7,
-								groupmateAverage: 9.1,
-								raterCount: 2,
-							},
-							{
-								category: "research",
-								selfAverage: 9.2,
-								groupmateAverage: 8.9,
-								raterCount: 2,
-							},
-						],
-					},
-				]),
-			},
-			{
-				id: "zoe-rivera",
-				name: "Zoe Rivera",
-				email: "zoe.rivera@example.test",
-				studentNumber: "S2026-0250",
-				ratings: makeSampleRatings("Capstone 2", [
-					{
-						name: "Project Review",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.8,
-								groupmateAverage: 8.5,
-								raterCount: 2,
-							},
-							{
-								category: "software",
-								selfAverage: 8.3,
-								groupmateAverage: 8.6,
-								raterCount: 2,
-							},
-							{
-								category: "research",
-								selfAverage: 9.1,
-								groupmateAverage: 9.0,
-								raterCount: 2,
-							},
-						],
-					},
-				]),
-			},
-		],
-	},
-	{
-		id: "team-nova",
-		name: "Team Nova",
-		subject: "Software Engineering",
-		members: [
-			{
-				id: "isla-torres",
-				name: "Isla Torres",
-				email: "isla.torres@example.test",
-				studentNumber: "S2026-0312",
-				ratings: makeSampleRatings("Software Engineering", [
-					{
-						name: "Sprint Evaluation",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.3,
-								groupmateAverage: 8.6,
-								raterCount: 1,
-							},
-							{
-								category: "software",
-								selfAverage: 9.2,
-								groupmateAverage: 8.9,
-								raterCount: 1,
-							},
-							{
-								category: "research",
-								selfAverage: 8.0,
-								groupmateAverage: 8.4,
-								raterCount: 1,
-							},
-						],
-					},
-				]),
-			},
-			{
-				id: "owen-park",
-				name: "Owen Park",
-				email: "owen.park@example.test",
-				studentNumber: "S2026-0336",
-				ratings: makeSampleRatings("Software Engineering", [
-					{
-						name: "Sprint Evaluation",
-						scores: [
-							{
-								category: "documentation",
-								selfAverage: 8.7,
-								groupmateAverage: 8.5,
-								raterCount: 1,
-							},
-							{
-								category: "software",
-								selfAverage: 8.8,
-								groupmateAverage: 9.0,
-								raterCount: 1,
-							},
-							{
-								category: "research",
-								selfAverage: 8.6,
-								groupmateAverage: 8.2,
-								raterCount: 1,
-							},
-						],
-					},
-				]),
-			},
-		],
-	},
 ];
 
 export default function AdminDashboard() {
 	const [view, setView] = useState<"periods" | "results">("periods");
 	const [periods, setPeriods] = useState<EvaluationPeriod[]>([]);
+	const [groups, setGroups] = useState<StudentGroup[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [loadError, setLoadError] = useState("");
+	const [refreshKey, setRefreshKey] = useState(0);
 	const [createDialogOpen, setCreateDialogOpen] = useState(false);
 	const [pendingPeriod, setPendingPeriod] = useState<EvaluationPeriod | null>(
 		null,
@@ -417,7 +74,6 @@ export default function AdminDashboard() {
 	const [selectedRating, setSelectedRating] = useState<RatingSelection | null>(
 		null,
 	);
-	const groups = previewGroups;
 	const [subject, setSubject] = useState<Subject>(subjects[0]);
 	const [periodName, setPeriodName] = useState("");
 	const [selectedCategories, setSelectedCategories] = useState<CategoryId[]>(
@@ -435,6 +91,79 @@ export default function AdminDashboard() {
 	const periodActionDialogRef = useRef<HTMLDialogElement>(null);
 	const deleteDialogRef = useRef<HTMLDialogElement>(null);
 	const ratingDialogRef = useRef<HTMLDialogElement>(null);
+
+	// The key intentionally re-runs this loader after mutations.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is a reload trigger.
+	useEffect(() => {
+		let cancelled = false;
+		setLoading(true);
+		setLoadError("");
+		Promise.all([listEvaluationPeriods(), listAdminGroups()])
+			.then(async ([cycleRows, groupRows]) => {
+				const resultRows = await Promise.all(
+					cycleRows.map(async (cycle) => ({
+						cycle,
+						results: await getCycleResults(cycle.id),
+					})),
+				);
+				const groupsWithResults = groupRows.map((group) => ({
+					id: group.id,
+					name: group.name,
+					subject: group.subject,
+					members: group.members.map((member) => ({
+						id: member.studentId,
+						name: member.name,
+						email: member.email,
+						studentNumber: member.studentId,
+						ratings: [] as RatingSummary[],
+					})),
+				}));
+				for (const { cycle, results } of resultRows) {
+					for (const result of results.students) {
+						const group = groupsWithResults.find(
+							(candidate) => candidate.id === result.groupCode,
+						);
+						const member = group?.members.find(
+							(candidate) => candidate.id === result.studentId,
+						);
+						if (!member) continue;
+						member.ratings.push(
+							...result.categories.map((rating) => ({
+								period: cycle.name,
+								subject: cycle.subject,
+								category: rating.category,
+								selfAverage: rating.selfRating,
+								groupmateAverage: rating.categoryAverage,
+								groupmateScores: [],
+								raterCount: rating.raterCount,
+							})),
+						);
+					}
+				}
+				if (cancelled) return;
+				setPeriods(cycleRows);
+				setGroups(groupsWithResults);
+				setSelectedGroupId((current) =>
+					current && groupsWithResults.some((group) => group.id === current)
+						? current
+						: null,
+				);
+			})
+			.catch((error: unknown) => {
+				if (cancelled) return;
+				setLoadError(
+					error instanceof Error ? error.message : "Could not load admin data.",
+				);
+				setPeriods([]);
+				setGroups([]);
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [refreshKey]);
 
 	useEffect(() => {
 		const dialog = createDialogRef.current;
@@ -481,7 +210,7 @@ export default function AdminDashboard() {
 		selectedGroup?.members.find((member) => member.id === selectedMemberId) ??
 		null;
 
-	function createPeriod(event: FormEvent<HTMLFormElement>) {
+	async function createPeriod(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		const normalizedName = periodName.trim();
 		if (!normalizedName) {
@@ -503,22 +232,22 @@ export default function AdminDashboard() {
 			return;
 		}
 
-		setPeriods((current) => [
-			...current,
-			{
-				id: crypto.randomUUID(),
+		try {
+			await createEvaluationPeriod({
 				subject,
 				name: normalizedName,
-				categories: categories
-					.filter((category) => selectedCategories.includes(category.id))
-					.map((category) => category.id),
-				status: "Closed",
-			},
-		]);
-		setPeriodName("");
-		setSelectedCategories([]);
-		setFormError("");
-		setCreateDialogOpen(false);
+				categories: selectedCategories,
+			});
+			setPeriodName("");
+			setSelectedCategories([]);
+			setFormError("");
+			setCreateDialogOpen(false);
+			setRefreshKey((key) => key + 1);
+		} catch (error) {
+			setFormError(
+				error instanceof Error ? error.message : "Could not create the period.",
+			);
+		}
 	}
 
 	function requestPeriodToggle(period: EvaluationPeriod) {
@@ -526,7 +255,7 @@ export default function AdminDashboard() {
 		setPendingPeriod(period);
 	}
 
-	function confirmPeriodToggle() {
+	async function confirmPeriodToggle() {
 		if (!pendingPeriod) return;
 		const period = pendingPeriod;
 		const nextStatus = period.status === "Open" ? "Closed" : "Open";
@@ -544,24 +273,38 @@ export default function AdminDashboard() {
 			);
 			return;
 		}
-		setPeriods((current) =>
-			current.map((candidate) =>
-				candidate.id === period.id
-					? { ...candidate, status: nextStatus }
-					: candidate,
-			),
-		);
-		setPeriodActionError("");
-		setPendingPeriod(null);
+		try {
+			await setEvaluationPeriodStatus(period.id, nextStatus);
+			setPeriodActionError("");
+			setPendingPeriod(null);
+			setRefreshKey((key) => key + 1);
+		} catch (error) {
+			setPeriodActionError(
+				error instanceof Error ? error.message : "Could not update the period.",
+			);
+		}
 	}
 
-	function confirmDeletePeriod() {
+	async function confirmArchivePeriod() {
 		if (!pendingDeletePeriod) return;
-		setPeriods((current) =>
-			current.filter((period) => period.id !== pendingDeletePeriod.id),
-		);
-		setPendingDeletePeriod(null);
+		try {
+			await setEvaluationPeriodStatus(pendingDeletePeriod.id, "Archived");
+			setPendingDeletePeriod(null);
+			setRefreshKey((key) => key + 1);
+		} catch (error) {
+			setLoadError(
+				error instanceof Error
+					? error.message
+					: "Could not archive the period.",
+			);
+		}
 	}
+
+	const browserWritesAreEnabled = browserWritesEnabled();
+	const categoriesForSubject =
+		subject === "Capstone 1" || subject === "Software Engineering 1"
+			? categories.slice(0, 2)
+			: categories.slice(2);
 
 	return (
 		<main className="workspace admin-workspace">
@@ -573,13 +316,21 @@ export default function AdminDashboard() {
 				</p>
 
 				<div className="admin-preview-notice">
-					<strong>Preview only</strong>
+					<strong>
+						{browserWritesAreEnabled ? "Live data mode" : "Read-only mode"}
+					</strong>
 					<span>
-						Sample groups and ratings are for display only. Period changes are
-						temporary; administrator authentication and server storage are not
-						connected.
+						{browserWritesAreEnabled
+							? "Data is loaded from Apps Script. Changes require an authenticated administrator."
+							: "Data is requested from Apps Script. Browser writes remain disabled until deployment, authentication, CORS, and unauthorized-access checks are complete."}
 					</span>
 				</div>
+				{loading && <p role="status">Loading administrator data…</p>}
+				{loadError && (
+					<p className="form-error" role="alert">
+						{loadError}
+					</p>
+				)}
 
 				<nav className="admin-tabs" aria-label="Admin sections">
 					<button
@@ -612,6 +363,7 @@ export default function AdminDashboard() {
 							<button
 								aria-label="Create Evaluation Period"
 								className="admin-create-trigger"
+								disabled={!browserWritesAreEnabled || loading}
 								onClick={() => {
 									setFormError("");
 									setCreateDialogOpen(true);
@@ -672,37 +424,43 @@ export default function AdminDashboard() {
 											</td>
 											<td data-label="Actions">
 												<div className="admin-row-actions">
-													<button
-														className="text-button admin-action"
-														onClick={() => requestPeriodToggle(period)}
-														type="button"
-													>
-														{period.status === "Open"
-															? "Close period"
-															: "Open period"}
-													</button>
-													<button
-														aria-label={`Delete ${period.name}`}
-														className="admin-delete-button"
-														onClick={() => setPendingDeletePeriod(period)}
-														type="button"
-													>
-														<svg
-															aria-hidden="true"
-															fill="none"
-															height="18"
-															viewBox="0 0 24 24"
-															width="18"
+													{period.status !== "Archived" && (
+														<button
+															className="text-button admin-action"
+															onClick={() => requestPeriodToggle(period)}
+															disabled={!browserWritesAreEnabled}
+															type="button"
 														>
-															<path
-																d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"
-																stroke="currentColor"
-																strokeLinecap="round"
-																strokeLinejoin="round"
-																strokeWidth="1.6"
-															/>
-														</svg>
-													</button>
+															{period.status === "Open"
+																? "Close period"
+																: "Open period"}
+														</button>
+													)}
+													{period.status === "Closed" && (
+														<button
+															aria-label={`Archive ${period.name}`}
+															className="admin-delete-button"
+															disabled={!browserWritesAreEnabled}
+															onClick={() => setPendingDeletePeriod(period)}
+															type="button"
+														>
+															<svg
+																aria-hidden="true"
+																fill="none"
+																height="18"
+																viewBox="0 0 24 24"
+																width="18"
+															>
+																<path
+																	d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"
+																	stroke="currentColor"
+																	strokeLinecap="round"
+																	strokeLinejoin="round"
+																	strokeWidth="1.6"
+																/>
+															</svg>
+														</button>
+													)}
 												</div>
 											</td>
 										</tr>
@@ -710,8 +468,9 @@ export default function AdminDashboard() {
 									{periods.length === 0 && (
 										<tr>
 											<td className="admin-empty-row" colSpan={5}>
-												No periods in this preview yet. Create one below to see
-												it listed here.
+												{loading
+													? "Loading evaluation periods…"
+													: "No evaluation periods found."}
 											</td>
 										</tr>
 									)}
@@ -896,7 +655,10 @@ export default function AdminDashboard() {
 										const selected = subjects.find(
 											(item) => item === event.currentTarget.value,
 										);
-										if (selected) setSubject(selected);
+										if (selected) {
+											setSubject(selected);
+											setSelectedCategories([]);
+										}
 									}}
 									value={subject}
 								>
@@ -923,7 +685,7 @@ export default function AdminDashboard() {
 						<fieldset className="admin-category-fieldset">
 							<legend>Categories students must complete</legend>
 							<div className="admin-checkboxes">
-								{categories.map((category) => (
+								{categoriesForSubject.map((category) => (
 									<label className="admin-checkbox" key={category.id}>
 										<input
 											checked={selectedCategories.includes(category.id)}
@@ -955,7 +717,11 @@ export default function AdminDashboard() {
 							>
 								Cancel
 							</button>
-							<button className="button primary" type="submit">
+							<button
+								className="button primary"
+								disabled={!browserWritesAreEnabled}
+								type="submit"
+							>
 								Create period
 							</button>
 						</div>
@@ -1030,7 +796,7 @@ export default function AdminDashboard() {
 					<div className="admin-dialog-heading">
 						<div>
 							<p className="eyebrow">{pendingDeletePeriod?.subject}</p>
-							<h2 id="delete-period-title">Delete evaluation period?</h2>
+							<h2 id="delete-period-title">Archive evaluation period?</h2>
 						</div>
 						<button
 							aria-label="Close dialog"
@@ -1045,8 +811,8 @@ export default function AdminDashboard() {
 						{pendingDeletePeriod?.name}
 					</p>
 					<p className="muted admin-period-confirm-copy">
-						This will remove the period and its category settings from this
-						preview.
+						The closed period will remain in the canonical sheet and results
+						will be preserved.
 					</p>
 					<div className="admin-dialog-actions">
 						<button
@@ -1057,11 +823,12 @@ export default function AdminDashboard() {
 							Cancel
 						</button>
 						<button
-							className="button danger"
-							onClick={confirmDeletePeriod}
+							className="button primary"
+							disabled={!browserWritesAreEnabled}
+							onClick={confirmArchivePeriod}
 							type="button"
 						>
-							Delete period
+							Archive period
 						</button>
 					</div>
 				</div>

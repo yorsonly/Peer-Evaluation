@@ -9,13 +9,32 @@ import {
 } from "react";
 import { useLocation } from "react-router-dom";
 import AdminDashboard from "./AdminDashboard";
+import {
+	browserWritesEnabled,
+	type CategoryId,
+	type CycleQuestion,
+	clearSession,
+	type EvaluationAnswer,
+	type EvaluationDraft,
+	getCurrentStudent,
+	getEvaluation,
+	getStudentEvaluationDashboard,
+	hasAccessToken,
+	listCycleQuestions,
+	loginStudent,
+	logoutStudent,
+	registerStudent,
+	type StudentEvaluationDashboard,
+	type StudentProfile,
+	saveEvaluationDraft,
+	submitEvaluation as submitEvaluationApi,
+} from "./api/peerTrackApi";
 import PeerTrackLogo from "./assets/PeerTrackLogo.png";
 
-type CategoryId = "documentation" | "software" | "research";
 type Page = "dashboard" | "evaluation" | "profile";
 type AuthMode = "login" | "register";
 type EvaluationView = "questions" | "feedback" | "review" | "submitted";
-type Profile = { name: string; email: string };
+type Profile = StudentProfile;
 type Ratings = Record<
 	string,
 	Partial<Record<CategoryId, Record<number, number>>>
@@ -24,76 +43,18 @@ type TextByTeammate = Record<string, string>;
 type BackgroundDot = { id: string; x: number; y: number };
 type DotOffset = { x: number; y: number };
 type BackgroundSize = { width: number; height: number };
-
-const featuredProfile = {
-	name: "Jordan Reyes",
-	email: "student@peertrack.test",
-};
-const demoPassword = "peertrack123";
-
-const teammates = [
-	{ id: "1", name: "Alex Santos" },
-	{ id: "2", name: "Mika Torres" },
-	{ id: "3", name: "Sam Rivera" },
-];
-
-const categories: {
+type CategoryView = {
 	id: CategoryId;
 	name: string;
-	questions: string[];
-}[] = [
-	{
-		id: "documentation",
-		name: "Documentation",
-		questions: [
-			"How consistently did this teammate document their work?",
-			"How clear were their written updates to the team?",
-			"How useful were the notes or records they shared?",
-			"How carefully did they keep project information organized?",
-			"How well did they explain decisions in writing?",
-			"How reliably did they update shared project materials?",
-			"How easy was it to follow the work they documented?",
-			"How complete were the details they recorded?",
-			"How promptly did they share relevant written information?",
-			"Overall, how would you rate their documentation contribution?",
-		],
-	},
-	{
-		id: "software",
-		name: "Software",
-		questions: [
-			"How reliably did this teammate complete their software tasks?",
-			"How well did their work meet the team's agreed requirements?",
-			"How carefully did they check their work before sharing it?",
-			"How effectively did they solve technical problems?",
-			"How well did they coordinate software work with teammates?",
-			"How consistently did they follow the team's development process?",
-			"How maintainable was the work they contributed?",
-			"How promptly did they address feedback on their work?",
-			"How well did they communicate technical blockers?",
-			"Overall, how would you rate their software contribution?",
-		],
-	},
-	{
-		id: "research",
-		name: "Research",
-		questions: [
-			"How thoroughly did this teammate investigate the project topic?",
-			"How relevant were the sources they brought to the team?",
-			"How carefully did they assess the information they found?",
-			"How clearly did they summarize research findings?",
-			"How well did they connect research to project decisions?",
-			"How consistently did they share useful findings with teammates?",
-			"How reliably did they complete agreed research tasks?",
-			"How well did they identify gaps that needed more investigation?",
-			"How carefully did they distinguish evidence from assumptions?",
-			"Overall, how would you rate their research contribution?",
-		],
-	},
-];
+	questions: CycleQuestion[];
+};
 
-const questionsPerCategory = 10;
-const totalQuestions = categories.length * questionsPerCategory;
+const categoryLabels: Record<CategoryId, string> = {
+	"requirements-and-planning": "Requirements and Planning",
+	"design-and-development": "Design and Development",
+	"final-software-project-completion": "Final Software Project Completion",
+	research: "Research",
+};
 
 function createBackgroundGrid(width: number, height: number): BackgroundDot[] {
 	const spacing = Math.max(44, Math.min(56, width / 24));
@@ -113,18 +74,11 @@ function createBackgroundGrid(width: number, height: number): BackgroundDot[] {
 	});
 }
 
-function getNameFromEmail(email: string) {
-	if (email.toLowerCase() === featuredProfile.email)
-		return featuredProfile.name;
-	const localPart = email.split("@")[0] ?? "Student";
-	return localPart
-		.split(/[._-]/)
-		.filter(Boolean)
-		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-		.join(" ");
-}
-
-function getRatingsForTeammate(ratings: Ratings, teammateId: string) {
+function getRatingsForTeammate(
+	ratings: Ratings,
+	teammateId: string,
+	categories: { id: CategoryId }[],
+) {
 	return categories.flatMap((category) =>
 		Object.values(ratings[teammateId]?.[category.id] ?? {}),
 	);
@@ -181,22 +135,32 @@ export default function App() {
 	const [loginError, setLoginError] = useState("");
 	const [passwordShake, setPasswordShake] = useState(false);
 	const [showPassword, setShowPassword] = useState(false);
-	const [registerName, setRegisterName] = useState("");
 	const [registerEmail, setRegisterEmail] = useState("");
 	const [registerPassword, setRegisterPassword] = useState("");
 	const [registerConfirmPassword, setRegisterConfirmPassword] = useState("");
 	const [registerPasswordError, setRegisterPasswordError] = useState("");
-	const [profileName, setProfileName] = useState("");
-	const [profileEmail, setProfileEmail] = useState("");
-	const [selectedId, setSelectedId] = useState(teammates[0].id);
-	const [activeCategory, setActiveCategory] =
-		useState<CategoryId>("documentation");
+	const [selectedId, setSelectedId] = useState("");
+	const [teammates, setTeammates] = useState<{ id: string; name: string }[]>(
+		[],
+	);
+	const [cycleQuestions, setCycleQuestions] = useState<CycleQuestion[]>([]);
+	const [cycleDashboard, setCycleDashboard] =
+		useState<StudentEvaluationDashboard | null>(null);
+	const [evaluationStatuses, setEvaluationStatuses] = useState<
+		Record<string, "NOT_STARTED" | "DRAFT" | "SUBMITTED">
+	>({});
+	const [dataLoading, setDataLoading] = useState(false);
+	const [authLoading, setAuthLoading] = useState(hasAccessToken());
+	const [apiError, setApiError] = useState("");
+	const [browserWritesAreEnabled] = useState(browserWritesEnabled());
+	const [activeCategory, setActiveCategory] = useState<CategoryId>(
+		"requirements-and-planning",
+	);
 	const [questionIndex, setQuestionIndex] = useState(0);
 	const [evaluationView, setEvaluationView] =
 		useState<EvaluationView>("questions");
 	const [ratings, setRatings] = useState<Ratings>({});
 	const [justifications, setJustifications] = useState<TextByTeammate>({});
-	const [submittedIds, setSubmittedIds] = useState<string[]>([]);
 	const [formError, setFormError] = useState("");
 	const [notice, setNotice] = useState("");
 	const [backgroundDots, setBackgroundDots] = useState<BackgroundDot[]>([]);
@@ -208,6 +172,125 @@ export default function App() {
 	const backgroundOffsetsRef = useRef<DotOffset[]>([]);
 	const backgroundFrameRef = useRef<number | null>(null);
 	const isAuthPage = profile === null;
+
+	useEffect(() => {
+		if (!hasAccessToken()) {
+			setAuthLoading(false);
+			return;
+		}
+		let cancelled = false;
+		getCurrentStudent()
+			.then((student) => {
+				if (!cancelled) setProfile(student);
+			})
+			.catch(() => {
+				clearSession();
+				setLoginError("Your session expired. Please sign in again.");
+			})
+			.finally(() => {
+				if (!cancelled) setAuthLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	useEffect(() => {
+		if (!profile) return;
+		let cancelled = false;
+		setDataLoading(true);
+		setApiError("");
+		(async () => {
+			const dashboard = await getStudentEvaluationDashboard();
+			const cycle = dashboard.cycle;
+			const questions = cycle ? await listCycleQuestions(cycle.id) : [];
+			const eligibleMembers =
+				dashboard.group?.members.filter(
+					(member) => member.studentId !== profile.studentId,
+				) ?? [];
+			const existingEvaluations = cycle
+				? await Promise.all(
+						eligibleMembers.map((member) =>
+							getEvaluation(cycle.id, member.studentId),
+						),
+					)
+				: [];
+			if (cancelled) return;
+
+			setCycleDashboard(dashboard);
+			setCycleQuestions(questions);
+			setTeammates(
+				eligibleMembers.map((member) => ({
+					id: member.studentId,
+					name: member.name,
+				})),
+			);
+			setEvaluationStatuses(
+				Object.fromEntries(
+					dashboard.evaluations.map((evaluation) => [
+						evaluation.targetId,
+						evaluation.status,
+					]),
+				),
+			);
+
+			const savedRatings: Ratings = {};
+			const savedFeedback: TextByTeammate = {};
+			existingEvaluations.forEach((evaluation) => {
+				evaluation.answers.forEach((answer) => {
+					const question = questions.find(
+						(item) => item.id === answer.cycleQuestionId,
+					);
+					if (!question) return;
+					if (question.type === "TEXT") {
+						savedFeedback[evaluation.targetId] = String(answer.answer ?? "");
+						return;
+					}
+					if (question.category === "overall-feedback") return;
+					if (typeof answer.answer !== "number") return;
+					const categoryId = question.category;
+					const inCategory = questions.filter(
+						(item) => item.type === "RATING" && item.category === categoryId,
+					);
+					const index = inCategory.findIndex((item) => item.id === question.id);
+					let studentRatings = savedRatings[evaluation.targetId];
+					if (!studentRatings) {
+						studentRatings = {};
+						savedRatings[evaluation.targetId] = studentRatings;
+					}
+					let categoryRatings = studentRatings[categoryId];
+					if (!categoryRatings) {
+						categoryRatings = {};
+						studentRatings[categoryId] = categoryRatings;
+					}
+					categoryRatings[index] = answer.answer;
+				});
+				setEvaluationStatuses((current) => ({
+					...current,
+					[evaluation.targetId]: evaluation.status,
+				}));
+			});
+			setRatings(savedRatings);
+			setJustifications(savedFeedback);
+			setSelectedId(
+				(current) => current || eligibleMembers[0]?.studentId || "",
+			);
+		})()
+			.catch((error: unknown) => {
+				if (cancelled) return;
+				setApiError(
+					error instanceof Error
+						? error.message
+						: "Could not load PeerTrack data.",
+				);
+			})
+			.finally(() => {
+				if (!cancelled) setDataLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [profile]);
 
 	useEffect(() => {
 		const field = backgroundFieldRef.current;
@@ -272,14 +355,44 @@ export default function App() {
 		return () => observer.disconnect();
 	}, [authMode, isAuthPage]);
 
-	const selectedTeammate =
-		teammates.find((teammate) => teammate.id === selectedId) ?? teammates[0];
+	const categories: CategoryView[] = Array.from(
+		new Set(
+			cycleQuestions
+				.filter(
+					(question) =>
+						question.type === "RATING" &&
+						question.category !== "overall-feedback",
+				)
+				.map((question) => question.category as CategoryId),
+		),
+	).map((id) => ({
+		id,
+		name: categoryLabels[id],
+		questions: cycleQuestions.filter(
+			(question) => question.type === "RATING" && question.category === id,
+		),
+	}));
+	const totalQuestions = categories.reduce(
+		(total, category) => total + category.questions.length,
+		0,
+	);
+	const selectedTeammate = teammates.find(
+		(teammate) => teammate.id === selectedId,
+	) ?? { id: "", name: "Select a teammate" };
 	const currentCategory =
 		categories.find((category) => category.id === activeCategory) ??
 		categories[0];
+	const currentQuestion = currentCategory?.questions[questionIndex];
+	const feedbackQuestion = cycleQuestions.find(
+		(question) => question.type === "TEXT",
+	);
 	const currentRating =
 		ratings[selectedId]?.[activeCategory]?.[questionIndex] ?? null;
-	const teammateRatings = getRatingsForTeammate(ratings, selectedId);
+	const teammateRatings = getRatingsForTeammate(
+		ratings,
+		selectedId,
+		categories,
+	);
 	const progressCount = teammateRatings.length;
 	const averageRating =
 		progressCount > 0
@@ -290,8 +403,12 @@ export default function App() {
 		(category) => category.id === activeCategory,
 	);
 	const questionNumber =
-		activeCategoryIndex * questionsPerCategory + questionIndex + 1;
-	const isSubmitted = submittedIds.includes(selectedId);
+		categories
+			.slice(0, Math.max(0, activeCategoryIndex))
+			.reduce((total, category) => total + category.questions.length, 0) +
+		questionIndex +
+		1;
+	const isSubmitted = evaluationStatuses[selectedId] === "SUBMITTED";
 
 	function moveBackgroundDots(event: PointerEvent<HTMLDivElement>) {
 		if (
@@ -394,50 +511,55 @@ export default function App() {
 		}
 	}
 
-	function signIn(name: string, email: string) {
-		setProfile({ name: name.trim(), email: email.trim() });
-		setPage("dashboard");
-		setFormError("");
-		setNotice("");
-	}
-
-	function handleLogin(event: FormEvent<HTMLFormElement>) {
+	async function handleLogin(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (loginPassword !== demoPassword) {
-			setLoginError("Incorrect password. Please try again.");
+		try {
+			const result = await loginStudent({
+				email: loginEmail,
+				password: loginPassword,
+			});
+			setProfile(result.student);
+			setPage("dashboard");
+			setLoginError("");
+			setFormError("");
+			setNotice("");
+			setLoginPassword("");
+		} catch (error) {
+			setLoginError(
+				error instanceof Error ? error.message : "Could not sign in.",
+			);
 			setPasswordShake(true);
-			return;
 		}
-		setLoginError("");
-		signIn(getNameFromEmail(loginEmail), loginEmail);
-		setLoginPassword("");
 	}
 
-	function handleRegister(event: FormEvent<HTMLFormElement>) {
+	async function handleRegister(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (registerPassword !== registerConfirmPassword) {
 			setRegisterPasswordError("Passwords do not match.");
 			return;
 		}
-		setRegisterPasswordError("");
-		signIn(registerName, registerEmail);
-		setRegisterPassword("");
-		setRegisterConfirmPassword("");
-	}
-
-	function handleProfileSave(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		if (!profileName.trim() || !profileEmail.trim()) {
-			setFormError("Name and email are required.");
-			return;
+		try {
+			const result = await registerStudent({
+				email: registerEmail,
+				password: registerPassword,
+			});
+			setRegisterPasswordError("");
+			setFormError(result.message);
+			setRegisterPassword("");
+			setRegisterConfirmPassword("");
+		} catch (error) {
+			setRegisterPasswordError(
+				error instanceof Error ? error.message : "Could not register.",
+			);
 		}
-		setProfile({ name: profileName.trim(), email: profileEmail.trim() });
-		setFormError("");
-		setNotice("Profile updated.");
-		setPage("dashboard");
 	}
 
-	function signOut() {
+	async function signOut() {
+		try {
+			await logoutStudent();
+		} catch {
+			clearSession();
+		}
 		setProfile(null);
 		setPage("dashboard");
 		setAuthMode("login");
@@ -446,23 +568,163 @@ export default function App() {
 
 	function openProfile() {
 		if (!profile) return;
-		setProfileName(profile.name);
-		setProfileEmail(profile.email);
 		setFormError("");
 		setNotice("");
 		setPage("profile");
 	}
 
-	function startEvaluation(teammateId: string) {
+	async function startEvaluation(teammateId: string) {
+		if (!cycleDashboard?.cycle) return;
 		setSelectedId(teammateId);
-		setActiveCategory("documentation");
 		setQuestionIndex(0);
-		setEvaluationView(
-			submittedIds.includes(teammateId) ? "submitted" : "questions",
-		);
 		setFormError("");
 		setNotice("");
 		setPage("evaluation");
+		setDataLoading(true);
+		try {
+			const evaluation = await getEvaluation(
+				cycleDashboard.cycle.id,
+				teammateId,
+			);
+			setEvaluationStatuses((current) => ({
+				...current,
+				[teammateId]: evaluation.status,
+			}));
+			applySavedEvaluation(evaluation);
+			setEvaluationView(
+				evaluation.status === "SUBMITTED" ? "submitted" : "questions",
+			);
+			const answersByQuestion = new Map(
+				evaluation.answers.map((answer) => [
+					answer.cycleQuestionId,
+					answer.answer,
+				]),
+			);
+			const firstCategory = categories.find((category) =>
+				category.questions.some(
+					(question) => typeof answersByQuestion.get(question.id) !== "number",
+				),
+			);
+			setActiveCategory(
+				firstCategory?.id ?? categories[0]?.id ?? activeCategory,
+			);
+		} catch (error) {
+			setFormError(
+				error instanceof Error
+					? error.message
+					: "Could not load this evaluation.",
+			);
+		} finally {
+			setDataLoading(false);
+		}
+	}
+
+	function applySavedEvaluation(evaluation: EvaluationDraft) {
+		const targetId = evaluation.targetId;
+		const targetRatings: Ratings = {};
+		let feedback = "";
+		evaluation.answers.forEach((answer) => {
+			const question = cycleQuestions.find(
+				(item) => item.id === answer.cycleQuestionId,
+			);
+			if (!question) return;
+			if (question.type === "TEXT") {
+				feedback = String(answer.answer ?? "");
+				return;
+			}
+			if (
+				question.category === "overall-feedback" ||
+				typeof answer.answer !== "number"
+			)
+				return;
+			const categoryId = question.category;
+			const categoryQuestions = cycleQuestions.filter(
+				(item) => item.type === "RATING" && item.category === categoryId,
+			);
+			const index = categoryQuestions.findIndex(
+				(item) => item.id === question.id,
+			);
+			let ratingsForTarget = targetRatings[targetId];
+			if (!ratingsForTarget) {
+				ratingsForTarget = {};
+				targetRatings[targetId] = ratingsForTarget;
+			}
+			let ratingsForCategory = ratingsForTarget[categoryId];
+			if (!ratingsForCategory) {
+				ratingsForCategory = {};
+				ratingsForTarget[categoryId] = ratingsForCategory;
+			}
+			ratingsForCategory[index] = answer.answer;
+		});
+		setRatings((current) => ({
+			...current,
+			[targetId]: targetRatings[targetId] ?? {},
+		}));
+		setJustifications((current) => ({ ...current, [targetId]: feedback }));
+		setEvaluationStatuses((current) => ({
+			...current,
+			[targetId]: evaluation.status,
+		}));
+	}
+
+	function buildSelectedAnswers(): EvaluationAnswer[] {
+		return cycleQuestions.map((question) => {
+			if (question.type === "TEXT") {
+				return {
+					cycleQuestionId: question.id,
+					answer: justifications[selectedId] ?? "",
+				};
+			}
+			const categoryQuestions = cycleQuestions.filter(
+				(item) => item.type === "RATING" && item.category === question.category,
+			);
+			const index = categoryQuestions.findIndex(
+				(item) => item.id === question.id,
+			);
+			return {
+				cycleQuestionId: question.id,
+				answer:
+					question.category === "overall-feedback"
+						? null
+						: (ratings[selectedId]?.[question.category]?.[index] ?? null),
+			};
+		});
+	}
+
+	async function saveSelectedDraft() {
+		if (!cycleDashboard?.cycle || !selectedId) return;
+		try {
+			await saveEvaluationDraft({
+				cycleId: cycleDashboard.cycle.id,
+				targetId: selectedId,
+				answers: buildSelectedAnswers(),
+			});
+			setEvaluationStatuses((current) => ({
+				...current,
+				[selectedId]: "DRAFT",
+			}));
+			setApiError("");
+			setFormError("");
+			try {
+				const refreshed = await getEvaluation(
+					cycleDashboard.cycle.id,
+					selectedId,
+				);
+				applySavedEvaluation(refreshed);
+				setNotice("Draft saved to PeerTrack.");
+			} catch (error) {
+				setNotice("Draft saved, but refreshing it from the server failed.");
+				setApiError(
+					error instanceof Error
+						? error.message
+						: "Could not reload the saved draft.",
+				);
+			}
+		} catch (error) {
+			setFormError(
+				error instanceof Error ? error.message : "Could not save this draft.",
+			);
+		}
 	}
 
 	function selectCategory(categoryId: CategoryId) {
@@ -505,7 +767,7 @@ export default function App() {
 		} else if (activeCategoryIndex > 0) {
 			const previousCategory = categories[activeCategoryIndex - 1];
 			setActiveCategory(previousCategory.id);
-			setQuestionIndex(questionsPerCategory - 1);
+			setQuestionIndex(previousCategory.questions.length - 1);
 		}
 		setFormError("");
 	}
@@ -518,7 +780,7 @@ export default function App() {
 		setFormError("");
 		setNotice("");
 
-		if (questionIndex < questionsPerCategory - 1) {
+		if (questionIndex < (currentCategory?.questions.length ?? 0) - 1) {
 			setQuestionIndex(questionIndex + 1);
 		} else if (activeCategoryIndex < categories.length - 1) {
 			setActiveCategory(categories[activeCategoryIndex + 1].id);
@@ -526,7 +788,7 @@ export default function App() {
 		} else {
 			if (progressCount < totalQuestions) {
 				setFormError(
-					"Answer every question in all three categories before continuing.",
+					`Answer all ${totalQuestions} rating questions before continuing.`,
 				);
 				return;
 			}
@@ -558,9 +820,11 @@ export default function App() {
 		setFormError("");
 	}
 
-	function submitEvaluation() {
+	async function submitEvaluation() {
 		if (progressCount < totalQuestions) {
-			setFormError("Complete all 30 questions before submitting.");
+			setFormError(
+				`Complete all ${totalQuestions} rating questions before submitting.`,
+			);
 			return;
 		}
 		if (needsJustification && !justifications[selectedId]?.trim()) {
@@ -569,12 +833,38 @@ export default function App() {
 			);
 			return;
 		}
-		setSubmittedIds((previous) =>
-			previous.includes(selectedId) ? previous : [...previous, selectedId],
-		);
-		setEvaluationView("submitted");
-		setFormError("");
-		setNotice("");
+		if (!cycleDashboard?.cycle) return;
+		try {
+			await submitEvaluationApi({
+				cycleId: cycleDashboard.cycle.id,
+				targetId: selectedId,
+				answers: buildSelectedAnswers(),
+			});
+			setEvaluationStatuses((current) => ({
+				...current,
+				[selectedId]: "SUBMITTED",
+			}));
+			setEvaluationView("submitted");
+			setFormError("");
+			setNotice("");
+			try {
+				const refreshed = await getEvaluation(
+					cycleDashboard.cycle.id,
+					selectedId,
+				);
+				applySavedEvaluation(refreshed);
+			} catch (error) {
+				setApiError(
+					error instanceof Error
+						? `Submitted, but refreshing the saved evaluation failed: ${error.message}`
+						: "Submitted, but refreshing the saved evaluation failed.",
+				);
+			}
+		} catch (error) {
+			setFormError(
+				error instanceof Error ? error.message : "Could not submit evaluation.",
+			);
+		}
 	}
 
 	const backgroundDotField = (
@@ -596,27 +886,11 @@ export default function App() {
 		</div>
 	);
 
-	if (location.pathname === "/admin") {
+	if (authLoading) {
 		return (
-			<div
-				className="app-shell"
-				onPointerLeave={resetBackgroundDots}
-				onPointerMove={moveBackgroundDots}
-			>
-				{backgroundDotField}
-				<header className="topbar">
-					<div className="brand">
-						<img
-							className="brand-logo"
-							src={PeerTrackLogo}
-							alt=""
-							aria-hidden="true"
-						/>
-						<span>Peer Evaluation</span>
-					</div>
-				</header>
-				<AdminDashboard />
-			</div>
+			<main className="workspace">
+				<p role="status">Restoring your PeerTrack session…</p>
+			</main>
 		);
 	}
 
@@ -644,8 +918,8 @@ export default function App() {
 						<p className="eyebrow">2026 - 2027</p>
 						<h1>Peer Evaluation</h1>
 						<p className="muted">
-							Sign in to review your teammates’ contributions across
-							documentation, software, and research.
+							Sign in to review your teammates’ contributions for your
+							evaluation cycle.
 						</p>
 					</section>
 
@@ -728,23 +1002,22 @@ export default function App() {
 											{loginError}
 										</p>
 									)}
-									<button className="button primary full-width" type="submit">
+									<button
+										className="button primary full-width"
+										disabled={!browserWritesAreEnabled}
+										type="submit"
+									>
 										Sign in
 									</button>
+									{!browserWritesAreEnabled && (
+										<p className="field-help">
+											Browser authentication is disabled until the Apps Script
+											deployment and access controls are verified.
+										</p>
+									)}
 								</form>
 							) : (
 								<form className="form-stack" onSubmit={handleRegister}>
-									<label className="field-label">
-										Full name
-										<input
-											autoComplete="name"
-											className="field-control"
-											onChange={(event) => setRegisterName(event.target.value)}
-											required
-											type="text"
-											value={registerName}
-										/>
-									</label>
 									<label className="field-label">
 										Email address
 										<input
@@ -834,9 +1107,19 @@ export default function App() {
 										</p>
 									)}
 									{formError && <p className="form-error">{formError}</p>}
-									<button className="button primary full-width" type="submit">
+									<button
+										className="button primary full-width"
+										disabled={!browserWritesAreEnabled}
+										type="submit"
+									>
 										Create account
 									</button>
+									{!browserWritesAreEnabled && (
+										<p className="field-help">
+											Browser authentication is disabled until the Apps Script
+											deployment and access controls are verified.
+										</p>
+									)}
 								</form>
 							)}
 							<p className="auth-switch">
@@ -860,6 +1143,42 @@ export default function App() {
 						</div>
 					</section>
 				</main>
+			</div>
+		);
+	}
+
+	if (location.pathname === "/admin") {
+		if (profile.role !== "ADMIN") {
+			return (
+				<main className="workspace">
+					<p className="form-error" role="alert">
+						Administrator access is required to view this page.
+					</p>
+					<button className="button secondary" onClick={signOut} type="button">
+						Sign out
+					</button>
+				</main>
+			);
+		}
+		return (
+			<div
+				className="app-shell"
+				onPointerLeave={resetBackgroundDots}
+				onPointerMove={moveBackgroundDots}
+			>
+				{backgroundDotField}
+				<header className="topbar">
+					<div className="brand">
+						<img
+							className="brand-logo"
+							src={PeerTrackLogo}
+							alt=""
+							aria-hidden="true"
+						/>
+						<span>Peer Evaluation</span>
+					</div>
+				</header>
+				<AdminDashboard />
 			</div>
 		);
 	}
@@ -910,42 +1229,77 @@ export default function App() {
 			{page === "dashboard" && (
 				<main className="workspace dashboard-workspace">
 					<section className="dashboard-content">
-						<p className="eyebrow">*Your Subject*</p>
+						<p className="eyebrow">{profile.subject || "Student"}</p>
 						<h1>My evaluations</h1>
 						<p className="muted">
-							Complete one review for each teammate across documentation,
-							software, and research.
+							Complete one review for each eligible teammate in your group.
 						</p>
 
 						<div className="cycle-summary">
 							<div>
 								<p className="eyebrow">Evaluation window</p>
-								<strong>Open until Dec 18</strong>
+								<strong>
+									{cycleDashboard?.cycle
+										? `${cycleDashboard.cycle.name} · ${cycleDashboard.cycle.status}`
+										: "No active evaluation cycle"}
+								</strong>
 							</div>
 							<span>
-								{submittedIds.length} of {teammates.length} submitted
+								{
+									Object.values(evaluationStatuses).filter(
+										(status) => status === "SUBMITTED",
+									).length
+								}{" "}
+								of {teammates.length} submitted
 							</span>
 						</div>
+						{!browserWritesAreEnabled && (
+							<p className="field-help">
+								Browser requests are disabled pending authentication,
+								deployment, CORS, and unauthorized-access verification.
+							</p>
+						)}
+						{apiError && (
+							<p className="form-error" role="alert">
+								{apiError}
+							</p>
+						)}
+						{dataLoading && (
+							<p role="status">Loading your group and evaluations…</p>
+						)}
 
 						<div className="list-heading">
 							<h2>Project teammates</h2>
 							<span>{teammates.length} people</span>
 						</div>
 						<div className="dashboard-list">
+							{!dataLoading && teammates.length === 0 && (
+								<p className="muted">
+									{cycleDashboard?.cycle
+										? "No eligible teammates are assigned to your group."
+										: "There is no open evaluation cycle for your subject."}
+								</p>
+							)}
 							{teammates.map((teammate) => {
 								const count = getRatingsForTeammate(
 									ratings,
 									teammate.id,
+									categories,
 								).length;
-								const submitted = submittedIds.includes(teammate.id);
-								const status = submitted
-									? "Submitted"
-									: count > 0
-										? "In progress"
-										: "Not started";
+								const submitted =
+									evaluationStatuses[teammate.id] === "SUBMITTED";
+								const status =
+									evaluationStatuses[teammate.id] === "DRAFT"
+										? "Draft"
+										: submitted
+											? "Submitted"
+											: count > 0
+												? "In progress"
+												: "Not started";
 								return (
 									<button
 										className="dashboard-person"
+										disabled={!cycleDashboard?.cycle || dataLoading}
 										key={teammate.id}
 										onClick={() => startEvaluation(teammate.id)}
 										type="button"
@@ -967,7 +1321,9 @@ export default function App() {
 											<span
 												aria-hidden="true"
 												style={{
-													width: `${(count / totalQuestions) * 100}%`,
+													width: totalQuestions
+														? `${(count / totalQuestions) * 100}%`
+														: "0%",
 												}}
 											/>
 										</span>
@@ -1002,37 +1358,36 @@ export default function App() {
 						</button>
 						<p className="eyebrow">Account</p>
 						<h1>Your profile</h1>
-						<p className="muted">Update your account information.</p>
-						<form className="profile-form" onSubmit={handleProfileSave}>
+						<p className="muted">
+							Student and group records are managed from the approved roster.
+						</p>
+						<div className="profile-form">
 							<label className="field-label">
 								Full name
 								<input
-									autoComplete="name"
 									className="field-control"
-									onChange={(event) => setProfileName(event.target.value)}
-									required
-									type="text"
-									value={profileName}
+									readOnly
+									value={profile.name}
 								/>
 							</label>
 							<label className="field-label">
 								Email address
 								<input
-									autoComplete="email"
 									className="field-control"
-									onChange={(event) => setProfileEmail(event.target.value)}
-									required
-									type="email"
-									value={profileEmail}
+									readOnly
+									value={profile.email}
 								/>
 							</label>
 							<div className="profile-meta">
 								<span>Role</span>
-								<strong>Student</strong>
+								<strong>{profile.role}</strong>
 								<span>Class</span>
-								<strong>Capstone/Software Engineering/Others</strong>
+								<strong>{profile.subject || "Not assigned"}</strong>
+								<span>Section</span>
+								<strong>{profile.section || "Not assigned"}</strong>
+								<span>Team</span>
+								<strong>{profile.teamCode || "Not assigned"}</strong>
 							</div>
-							{formError && <p className="form-error">{formError}</p>}
 							<div className="panel-actions">
 								<button
 									className="button secondary"
@@ -1041,11 +1396,8 @@ export default function App() {
 								>
 									Cancel
 								</button>
-								<button className="button primary" type="submit">
-									Save profile
-								</button>
 							</div>
-						</form>
+						</div>
 					</section>
 				</main>
 			)}
@@ -1060,16 +1412,22 @@ export default function App() {
 						>
 							← All Evaluations
 						</button>
-						<p className="eyebrow">*Your Subject*</p>
+						<p className="eyebrow">{profile.subject || "Student"}</p>
 						<h1>Team evaluation</h1>
-						<div className="cycle-status">Open until Dec 18</div>
+						<div className="cycle-status">
+							{cycleDashboard?.cycle
+								? `${cycleDashboard.cycle.name} · ${cycleDashboard.cycle.status}`
+								: "No active cycle"}
+						</div>
 						<nav className="teammate-list" aria-label="Choose a teammate">
 							{teammates.map((teammate) => {
 								const count = getRatingsForTeammate(
 									ratings,
 									teammate.id,
+									categories,
 								).length;
-								const submitted = submittedIds.includes(teammate.id);
+								const submitted =
+									evaluationStatuses[teammate.id] === "SUBMITTED";
 								const status = submitted
 									? "Submitted"
 									: count > 0
@@ -1084,6 +1442,7 @@ export default function App() {
 										}
 										key={teammate.id}
 										onClick={() => startEvaluation(teammate.id)}
+										disabled={dataLoading || !cycleDashboard?.cycle}
 										type="button"
 									>
 										<span>{teammate.name}</span>
@@ -1116,8 +1475,29 @@ export default function App() {
 										: "Not started"}
 							</span>
 						</div>
+						{apiError && (
+							<p className="form-error" role="alert">
+								{apiError}
+							</p>
+						)}
 
-						{evaluationView === "submitted" ? (
+						{dataLoading ? (
+							<p role="status">Loading saved evaluation…</p>
+						) : !cycleDashboard?.cycle || categories.length === 0 ? (
+							<div className="completion-panel">
+								<p className="muted">
+									No open evaluation with assigned rating questions is
+									available.
+								</p>
+								<button
+									className="button secondary"
+									onClick={() => setPage("dashboard")}
+									type="button"
+								>
+									Back to evaluations
+								</button>
+							</div>
+						) : evaluationView === "submitted" ? (
 							<div className="completion-panel">
 								<p className="eyebrow">Thank you</p>
 								<h3>Your evaluation has been submitted.</h3>
@@ -1141,8 +1521,10 @@ export default function App() {
 										aria-label="Evaluation categories"
 									>
 										{categories.map((category) => {
-											const answered = Object.keys(
-												ratings[selectedId]?.[category.id] ?? {},
+											const answered = category.questions.filter(
+												(_, index) =>
+													ratings[selectedId]?.[category.id]?.[index] !==
+													undefined,
 											).length;
 											return (
 												<button
@@ -1161,7 +1543,7 @@ export default function App() {
 												>
 													{category.name}
 													<span className="tab-count">
-														{answered}/{questionsPerCategory}
+														{answered}/{category.questions.length}
 													</span>
 												</button>
 											);
@@ -1187,9 +1569,9 @@ export default function App() {
 										<div className="question-card">
 											<p className="question-count">
 												{currentCategory.name} · Question {questionIndex + 1} of{" "}
-												{questionsPerCategory}
+												{currentCategory?.questions.length ?? 0}
 											</p>
-											<h3>{currentCategory.questions[questionIndex]}</h3>
+											<h3>{currentQuestion?.text}</h3>
 											<p className="muted">
 												Rate the contribution you observed during the course.
 											</p>
@@ -1215,6 +1597,7 @@ export default function App() {
 																: currentRating.toFixed(1)
 														}
 														className="rating-slider"
+														disabled={isSubmitted}
 														id={`rating-${selectedId}-${activeCategory}-${questionIndex}`}
 														max="10"
 														min="1"
@@ -1264,11 +1647,21 @@ export default function App() {
 											</button>
 											<div className="action-group">
 												<button
+													className="button secondary"
+													disabled={!browserWritesAreEnabled || isSubmitted}
+													onClick={saveSelectedDraft}
+													type="button"
+												>
+													Save draft
+												</button>
+												<button
 													className="button primary"
+													disabled={isSubmitted}
 													onClick={goToNextQuestion}
 													type="button"
 												>
-													{questionIndex === questionsPerCategory - 1
+													{questionIndex ===
+													(currentCategory?.questions.length ?? 0) - 1
 														? "Save and continue"
 														: "Next"}
 												</button>
@@ -1280,7 +1673,8 @@ export default function App() {
 										<div className="question-card feedback-card">
 											<p className="question-count">Final question</p>
 											<h3>
-												What else would you like to share about this teammate?
+												{feedbackQuestion?.text ??
+													"What else would you like to share about this teammate?"}
 											</h3>
 											<p className="muted">
 												Add any final comments about their contribution or your
@@ -1301,6 +1695,7 @@ export default function App() {
 													}
 													aria-required={needsJustification}
 													className="field-control"
+													disabled={isSubmitted}
 													onChange={(event) => {
 														setJustifications((previous) => ({
 															...previous,
@@ -1328,8 +1723,10 @@ export default function App() {
 												className="button secondary"
 												onClick={() => {
 													setEvaluationView("questions");
-													setActiveCategory("research");
-													setQuestionIndex(questionsPerCategory - 1);
+													const lastCategory =
+														categories[categories.length - 1];
+													setActiveCategory(lastCategory.id);
+													setQuestionIndex(lastCategory.questions.length - 1);
 													setFormError("");
 												}}
 												type="button"
@@ -1366,7 +1763,7 @@ export default function App() {
 																			] ?? 0,
 																	)
 																	.reduce((sum, rating) => sum + rating, 0) /
-																questionsPerCategory
+																category.questions.length
 															).toFixed(2)}{" "}
 															average
 														</strong>
@@ -1381,7 +1778,7 @@ export default function App() {
 												</div>
 												<ol className="review-ratings">
 													{category.questions.map((question, index) => (
-														<li key={question}>
+														<li key={question.id}>
 															{ratings[selectedId]?.[category.id]?.[index] ??
 																"—"}
 														</li>
@@ -1419,8 +1816,10 @@ export default function App() {
 												className="button secondary"
 												onClick={() => {
 													setEvaluationView("questions");
-													setActiveCategory("research");
-													setQuestionIndex(questionsPerCategory - 1);
+													const lastCategory =
+														categories[categories.length - 1];
+													setActiveCategory(lastCategory.id);
+													setQuestionIndex(lastCategory.questions.length - 1);
 													setFormError("");
 												}}
 												type="button"
@@ -1429,6 +1828,7 @@ export default function App() {
 											</button>
 											<button
 												className="button primary"
+												disabled={!browserWritesAreEnabled || isSubmitted}
 												onClick={submitEvaluation}
 												type="button"
 											>

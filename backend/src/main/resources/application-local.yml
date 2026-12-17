@@ -1,5 +1,0 @@
-spring:
-  datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/peertrack}
-    username: ${SPRING_DATASOURCE_USERNAME:peertrack}
-    password: ${SPRING_DATASOURCE_PASSWORD:local-only-change-me}
