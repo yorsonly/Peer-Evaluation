@@ -40,6 +40,20 @@
 	padding-top: 25px;
 }
 
+.feedback-step {
+	padding-top: 25px;
+}
+
+.feedback-card {
+	min-height: 0;
+	padding: 0;
+	border-bottom: 0;
+}
+
+.feedback-card textarea {
+	min-height: 160px;
+}
+
 .review-category {
 	margin-top: 24px;
 	padding-top: 16px;
@@ -93,6 +107,36 @@
 
 .review-summary strong {
 	font-size: 16px;
+}
+
+.review-feedback {
+	margin-top: 22px;
+	padding: 18px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.review-feedback-heading {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.review-feedback-heading .eyebrow {
+	margin: 0;
+}
+
+.review-feedback-heading .text-button {
+	font-size: 11px;
+	line-height: 1.5;
+}
+
+.review-feedback > p {
+	margin: 14px 0 0;
+	color: var(--muted);
+	font-size: 13px;
+	line-height: 1.7;
+	white-space: pre-wrap;
 }
 
 .justification-field {

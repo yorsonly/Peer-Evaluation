@@ -7,12 +7,14 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useLocation } from "react-router-dom";
+import AdminDashboard from "./AdminDashboard";
 import PeerTrackLogo from "./assets/PeerTrackLogo.png";
 
 type CategoryId = "documentation" | "software" | "research";
 type Page = "dashboard" | "evaluation" | "profile";
 type AuthMode = "login" | "register";
-type EvaluationView = "questions" | "review" | "submitted";
+type EvaluationView = "questions" | "feedback" | "review" | "submitted";
 type Profile = { name: string; email: string };
 type Ratings = Record<
 	string,
@@ -167,6 +169,7 @@ function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
 }
 
 export default function App() {
+	const location = useLocation();
 	const [profile, setProfile] = useState<Profile | null>(null);
 	const [page, setPage] = useState<Page>("dashboard");
 	const [authMode, setAuthMode] = useState<AuthMode>("login");
@@ -523,12 +526,23 @@ export default function App() {
 		} else {
 			if (progressCount < totalQuestions) {
 				setFormError(
-					"Answer every question in all three categories before reviewing.",
+					"Answer every question in all three categories before continuing.",
 				);
 				return;
 			}
-			setEvaluationView("review");
+			setEvaluationView("feedback");
 		}
+	}
+
+	function continueToReview() {
+		if (needsJustification && !justifications[selectedId]?.trim()) {
+			setFormError(
+				"A short explanation is required because the average rating is below 7.5.",
+			);
+			return;
+		}
+		setFormError("");
+		setEvaluationView("review");
 	}
 
 	function editCategory(categoryId: CategoryId) {
@@ -582,6 +596,30 @@ export default function App() {
 		</div>
 	);
 
+	if (location.pathname === "/admin") {
+		return (
+			<div
+				className="app-shell"
+				onPointerLeave={resetBackgroundDots}
+				onPointerMove={moveBackgroundDots}
+			>
+				{backgroundDotField}
+				<header className="topbar">
+					<div className="brand">
+						<img
+							className="brand-logo"
+							src={PeerTrackLogo}
+							alt=""
+							aria-hidden="true"
+						/>
+						<span>Peer Evaluation</span>
+					</div>
+				</header>
+				<AdminDashboard />
+			</div>
+		);
+	}
+
 	if (!profile) {
 		return (
 			<div
@@ -598,13 +636,13 @@ export default function App() {
 							alt=""
 							aria-hidden="true"
 						/>
-						<span>PeerTrack</span>
+						<span>Peer Evaluation</span>
 					</div>
 				</header>
 				<main className="auth-layout">
 					<section className="auth-intro">
-						<p className="eyebrow">Technopreneurship</p>
-						<h1>Peer evaluation</h1>
+						<p className="eyebrow">2026 - 2027</p>
+						<h1>Peer Evaluation</h1>
 						<p className="muted">
 							Sign in to review your teammates’ contributions across
 							documentation, software, and research.
@@ -691,7 +729,7 @@ export default function App() {
 										</p>
 									)}
 									<button className="button primary full-width" type="submit">
-										Sign in to PeerTrack
+										Sign in
 									</button>
 								</form>
 							) : (
@@ -803,7 +841,7 @@ export default function App() {
 							)}
 							<p className="auth-switch">
 								{authMode === "login"
-									? "New to PeerTrack?"
+									? "New to Peer Evaluation?"
 									: "Already have an account?"}{" "}
 								<button
 									className="text-button"
@@ -841,7 +879,7 @@ export default function App() {
 						alt=""
 						aria-hidden="true"
 					/>
-					<span>PeerTrack</span>
+					<span>Peer Evaluation</span>
 				</div>
 				<nav className="header-actions" aria-label="Account navigation">
 					<button
@@ -872,7 +910,7 @@ export default function App() {
 			{page === "dashboard" && (
 				<main className="workspace dashboard-workspace">
 					<section className="dashboard-content">
-						<p className="eyebrow">Technopreneurship</p>
+						<p className="eyebrow">*Your Subject*</p>
 						<h1>My evaluations</h1>
 						<p className="muted">
 							Complete one review for each teammate across documentation,
@@ -992,7 +1030,7 @@ export default function App() {
 								<span>Role</span>
 								<strong>Student</strong>
 								<span>Class</span>
-								<strong>Technopreneurship</strong>
+								<strong>Capstone/Software Engineering/Others</strong>
 							</div>
 							{formError && <p className="form-error">{formError}</p>}
 							<div className="panel-actions">
@@ -1022,7 +1060,7 @@ export default function App() {
 						>
 							← All Evaluations
 						</button>
-						<p className="eyebrow">Technopreneurship</p>
+						<p className="eyebrow">*Your Subject*</p>
 						<h1>Team evaluation</h1>
 						<div className="cycle-status">Open until Dec 18</div>
 						<nav className="teammate-list" aria-label="Choose a teammate">
@@ -1064,7 +1102,9 @@ export default function App() {
 										? "Evaluation complete"
 										: evaluationView === "review"
 											? "Final review"
-											: "Evaluating teammate"}
+											: evaluationView === "feedback"
+												? "Final feedback"
+												: "Evaluating teammate"}
 								</p>
 								<h2>{selectedTeammate.name}</h2>
 							</div>
@@ -1094,38 +1134,40 @@ export default function App() {
 							</div>
 						) : (
 							<>
-								<div
-									className="category-tabs"
-									role="tablist"
-									aria-label="Evaluation categories"
-								>
-									{categories.map((category) => {
-										const answered = Object.keys(
-											ratings[selectedId]?.[category.id] ?? {},
-										).length;
-										return (
-											<button
-												aria-selected={activeCategory === category.id}
-												className={
-													activeCategory === category.id ? "active" : ""
-												}
-												key={category.id}
-												onClick={() =>
-													evaluationView === "review"
-														? editCategory(category.id)
-														: selectCategory(category.id)
-												}
-												role="tab"
-												type="button"
-											>
-												{category.name}
-												<span className="tab-count">
-													{answered}/{questionsPerCategory}
-												</span>
-											</button>
-										);
-									})}
-								</div>
+								{evaluationView !== "feedback" && (
+									<div
+										className="category-tabs"
+										role="tablist"
+										aria-label="Evaluation categories"
+									>
+										{categories.map((category) => {
+											const answered = Object.keys(
+												ratings[selectedId]?.[category.id] ?? {},
+											).length;
+											return (
+												<button
+													aria-selected={activeCategory === category.id}
+													className={
+														activeCategory === category.id ? "active" : ""
+													}
+													key={category.id}
+													onClick={() =>
+														evaluationView === "review"
+															? editCategory(category.id)
+															: selectCategory(category.id)
+													}
+													role="tab"
+													type="button"
+												>
+													{category.name}
+													<span className="tab-count">
+														{answered}/{questionsPerCategory}
+													</span>
+												</button>
+											);
+										})}
+									</div>
+								)}
 
 								{evaluationView === "questions" ? (
 									<>
@@ -1233,6 +1275,76 @@ export default function App() {
 											</div>
 										</div>
 									</>
+								) : evaluationView === "feedback" ? (
+									<div className="feedback-step">
+										<div className="question-card feedback-card">
+											<p className="question-count">Final question</p>
+											<h3>
+												What else would you like to share about this teammate?
+											</h3>
+											<p className="muted">
+												Add any final comments about their contribution or your
+												experience working together.
+											</p>
+											<label className="field-label justification-field">
+												{needsJustification
+													? "Final feedback (required)"
+													: "Final feedback (optional)"}
+												<textarea
+													aria-invalid={
+														Boolean(formError) &&
+														needsJustification &&
+														!justifications[selectedId]?.trim()
+													}
+													aria-describedby={
+														formError ? "evaluation-feedback-error" : undefined
+													}
+													aria-required={needsJustification}
+													className="field-control"
+													onChange={(event) => {
+														setJustifications((previous) => ({
+															...previous,
+															[selectedId]: event.target.value,
+														}));
+														setFormError("");
+													}}
+													placeholder="Write your final feedback here."
+													rows={6}
+													value={justifications[selectedId] ?? ""}
+												/>
+											</label>
+										</div>
+										{formError && (
+											<p
+												className="form-error"
+												id="evaluation-feedback-error"
+												role="alert"
+											>
+												{formError}
+											</p>
+										)}
+										<div className="panel-actions">
+											<button
+												className="button secondary"
+												onClick={() => {
+													setEvaluationView("questions");
+													setActiveCategory("research");
+													setQuestionIndex(questionsPerCategory - 1);
+													setFormError("");
+												}}
+												type="button"
+											>
+												Back to questions
+											</button>
+											<button
+												className="button primary"
+												onClick={continueToReview}
+												type="button"
+											>
+												Save and continue
+											</button>
+										</div>
+									</div>
 								) : (
 									<div className="review-content">
 										<p className="muted">
@@ -1245,15 +1357,17 @@ export default function App() {
 													<div>
 														<p className="eyebrow">{category.name}</p>
 														<strong>
-															{category.questions
-																.map(
-																	(_, index) =>
-																		ratings[selectedId]?.[category.id]?.[
-																			index
-																		] ?? 0,
-																)
-																.reduce((sum, rating) => sum + rating, 0) /
-																questionsPerCategory}{" "}
+															{(
+																category.questions
+																	.map(
+																		(_, index) =>
+																			ratings[selectedId]?.[category.id]?.[
+																				index
+																			] ?? 0,
+																	)
+																	.reduce((sum, rating) => sum + rating, 0) /
+																questionsPerCategory
+															).toFixed(2)}{" "}
 															average
 														</strong>
 													</div>
@@ -1280,24 +1394,25 @@ export default function App() {
 											<span>Overall average</span>
 											<strong>{averageRating.toFixed(2)} / 10</strong>
 										</div>
-										{needsJustification && (
-											<label className="field-label justification-field">
-												Explanation required for an average below 7.5
-												<textarea
-													className="field-control"
-													onChange={(event) => {
-														setJustifications((previous) => ({
-															...previous,
-															[selectedId]: event.target.value,
-														}));
+										<section className="review-feedback">
+											<div className="review-feedback-heading">
+												<p className="eyebrow">Final feedback</p>
+												<button
+													className="text-button"
+													onClick={() => {
+														setEvaluationView("feedback");
 														setFormError("");
 													}}
-													placeholder="Briefly explain the ratings for this teammate."
-													rows={4}
-													value={justifications[selectedId] ?? ""}
-												/>
-											</label>
-										)}
+													type="button"
+												>
+													Edit feedback
+												</button>
+											</div>
+											<p>
+												{justifications[selectedId]?.trim() ||
+													"No additional feedback provided."}
+											</p>
+										</section>
 										{formError && <p className="form-error">{formError}</p>}
 										<div className="panel-actions">
 											<button
