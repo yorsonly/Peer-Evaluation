@@ -687,6 +687,117 @@ test("feedback is optional at a high average and required below 7.5 without ente
 	);
 });
 
+test("submission rejects identical category averages across completed peer evaluations", () => {
+	const harness = createHarness();
+	createCanonicalSheets(harness);
+	seedQuestionBank(harness.spreadsheet.getSheetByName("Question Bank"));
+	seedRoster(harness.spreadsheet.getSheetByName("Students"));
+	const thirdStudent = harness.context.findRecord_(
+		"Students",
+		"STUDENT ID",
+		"S3",
+		false,
+	);
+	harness.context.updateRecord_("Students", thirdStudent._rowNumber, {
+		"TEAM CODE": "TEAM-1",
+	});
+	const cycle = harness.context.createCycle_(
+		{
+			subject: "Capstone 1",
+			name: "Rating distribution",
+			categories: ["requirements-and-planning", "design-and-development"],
+		},
+		{ studentId: "admin-1" },
+	);
+	harness.context.setCycleStatus_(
+		{ cycleId: cycle.data.id, status: "OPEN" },
+		{ studentId: "admin-1" },
+	);
+	const student = { studentId: "S1", subject: "Capstone 1" };
+	const questions = harness.context.validateActiveCycleQuestions_(cycle.data.id);
+	const ratingQuestions = questions.filter((question) => question.TYPE === "RATING");
+	const categoryAnswers = (targetRatings) =>
+		questions.map((question) => ({
+			cycleQuestionId: question["CYCLE QUESTION ID"],
+			answer:
+				question.TYPE === "TEXT"
+					? ""
+					: targetRatings[harness.context.normalizeCategory_(question.CATEGORY)],
+		}));
+
+	assert.equal(
+		harness.context.submitEvaluation_(
+			{
+				cycleId: cycle.data.id,
+				targetId: "S2",
+				answers: categoryAnswers({
+					REQUIREMENTSANDPLANNING: 8,
+					DESIGNANDDEVELOPMENT: 8,
+				}),
+			},
+			student,
+		).data.status,
+		"SUBMITTED",
+		"an incomplete group may submit interim evaluations",
+	);
+
+	const sameAverageAnswers = categoryAnswers({
+		REQUIREMENTSANDPLANNING: 8,
+		DESIGNANDDEVELOPMENT: 9,
+	});
+	const requirementsQuestions = ratingQuestions.filter(
+		(question) =>
+			harness.context.normalizeCategory_(question.CATEGORY) ===
+			"REQUIREMENTSANDPLANNING",
+	);
+	sameAverageAnswers.find(
+		(answer) =>
+			answer.cycleQuestionId === requirementsQuestions[0]["CYCLE QUESTION ID"],
+	).answer = 8.1;
+	sameAverageAnswers.find(
+		(answer) =>
+			answer.cycleQuestionId === requirementsQuestions[1]["CYCLE QUESTION ID"],
+	).answer = 7.9;
+	assert.throws(
+		() =>
+			harness.context.submitEvaluation_(
+				{
+					cycleId: cycle.data.id,
+					targetId: "S3",
+					answers: sameAverageAnswers,
+				},
+				student,
+			),
+		/Requirements and Planning: Please distribute your ratings within each evaluation category\. You cannot assign the exact same rating to all group members\./,
+		"equal category averages block submission even when individual answers differ",
+	);
+
+	const differentRatingAnswers = categoryAnswers({
+		REQUIREMENTSANDPLANNING: 8,
+		DESIGNANDDEVELOPMENT: 9,
+	});
+	const changedRating = ratingQuestions.find(
+		(question) =>
+			harness.context.normalizeCategory_(question.CATEGORY) ===
+			"REQUIREMENTSANDPLANNING",
+	);
+	differentRatingAnswers.find(
+		(answer) => answer.cycleQuestionId === changedRating["CYCLE QUESTION ID"],
+	).answer = 8.1;
+	assert.equal(
+		harness.context.submitEvaluation_(
+			{
+				cycleId: cycle.data.id,
+				targetId: "S3",
+				answers: differentRatingAnswers,
+			},
+			student,
+		).data.status,
+		"SUBMITTED",
+		"decimal differences are retained without rounding category averages",
+	);
+});
+
 test("wrong subject, closed cycle, duplicate evaluations, and submitted edits are rejected", () => {
 	const harness = createHarness();
 	createCanonicalSheets(harness);

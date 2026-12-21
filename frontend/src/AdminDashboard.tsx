@@ -27,6 +27,10 @@ type RatingSelection = {
 	groupmateNames: string[];
 };
 
+type AdminDashboardProps = {
+	onEvaluationDataChanged?: () => void;
+};
+
 type GroupMember = {
 	id: string;
 	name: string;
@@ -59,7 +63,9 @@ const categories: { id: CategoryId; label: string }[] = [
 	{ id: "research", label: "Research" },
 ];
 
-export default function AdminDashboard() {
+export default function AdminDashboard({
+	onEvaluationDataChanged,
+}: AdminDashboardProps = {}) {
 	const [view, setView] = useState<"periods" | "results">("periods");
 	const [periods, setPeriods] = useState<EvaluationPeriod[]>([]);
 	const [groups, setGroups] = useState<StudentGroup[]>([]);
@@ -321,6 +327,7 @@ export default function AdminDashboard() {
 				name: normalizedName,
 				categories: selectedCategories,
 			});
+			onEvaluationDataChanged?.();
 			setPeriodName("");
 			setSelectedCategories([]);
 			setFormError("");
@@ -363,6 +370,7 @@ export default function AdminDashboard() {
 		setPeriodsLoading(true);
 		try {
 			await setEvaluationPeriodStatus(period.id, nextStatus);
+			onEvaluationDataChanged?.();
 			setPeriodActionError("");
 			setPendingPeriod(null);
 			setRefreshKey((key) => key + 1);
@@ -382,6 +390,7 @@ export default function AdminDashboard() {
 		setPeriodsLoading(true);
 		try {
 			await setEvaluationPeriodStatus(pendingDeletePeriod.id, "Archived");
+			onEvaluationDataChanged?.();
 			setPendingDeletePeriod(null);
 			setRefreshKey((key) => key + 1);
 		} catch (error) {

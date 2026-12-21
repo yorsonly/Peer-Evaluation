@@ -7,8 +7,11 @@ TypeScript, and Vite. The backend uses Google Apps Script and Google Sheets.
 ## Current status
 
 - Student sign-in, session restoration, group/cycle/question loading, draft saving, and
-  submission are wired to the typed Apps Script API service. Student questions and
-  categories come from cycle snapshots rather than frontend fixtures.
+  submission are wired to the typed Apps Script API service. Students see rating
+  guidelines before starting a peer evaluation. Colon-delimited rating questions display
+  their title separately from the description; other questions retain their full text.
+  Student questions and categories come from cycle snapshots rather than frontend
+  fixtures.
 - The admin dashboard loads periods, groups, and computed results through the API. Admin
   routes require a restored session whose roster role is `ADMIN`.
 - The frontend test suite uses mocked API responses. The Apps Script mock suite checks
@@ -136,8 +139,11 @@ Successful responses use `{ "success": true, "data": ... }`; errors use
 Administrator operations require an active session and `ROLE=ADMIN` on the roster row.
 Student evaluation operations verify the session, subject, group membership, open cycle,
 no-self-rating rule, rating range/step, required answers, duplicate evaluation, and
-submitted immutability. Keep `AUTH_ENABLED` unset until the hasher, email flow, and
-deployment access checks pass.
+submitted immutability. Once every peer has completed a category, submissions are also
+blocked if all peers have the same unrounded average for that category; the evaluator is
+excluded, and earlier peer submissions remain allowed while the group is incomplete. The
+frontend warns live within affected categories using saved peer ratings and current edits.
+Keep `AUTH_ENABLED` unset until the hasher, email flow, and deployment access checks pass.
 
 The `CycleQuestions` migration appends `CYCLE QUESTION ID` if absent, assigns IDs only
 where missing, and preserves existing values and row order. It repairs a blank Ratings

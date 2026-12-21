@@ -730,6 +730,7 @@ function submitEvaluation_(request, student) {
     if (ratingTotal / ratingCount < 7.5 && !feedbackPresent) {
       throw apiException_("VALIDATION", "Overall feedback is required when the average is below 7.5.");
     }
+    validateGroupRatingDistribution_(evaluation, questions);
 
     const now = new Date();
     updateRecord_("Evaluations", evaluation._rowNumber, {
@@ -741,6 +742,107 @@ function submitEvaluation_(request, student) {
     evaluation["SUBMITTED AT"] = now;
     return { success: true, data: publicEvaluation_(evaluation, true) };
   });
+}
+
+function validateGroupRatingDistribution_(evaluation, questions) {
+  const evaluator = findRecord_("Students", "STUDENT ID", evaluation["EVALUATOR ID"], false);
+  if (!evaluator) throw apiException_("NOT_FOUND", "Student record not found.");
+  const teamCode = String(evaluator["TEAM CODE"] || "").trim();
+  const peerIds = getAllRecords_("Students").filter(function(student) {
+    return String(student["STUDENT ID"]) !== String(evaluation["EVALUATOR ID"]) &&
+      String(student["TEAM CODE"] || "").trim() === teamCode &&
+      canonicalSubject_(student.COURSE) === canonicalSubject_(evaluator.COURSE);
+  }).map(function(student) {
+    return String(student["STUDENT ID"]);
+  });
+  if (peerIds.length < 2) return;
+
+  const ratingQuestions = questions.filter(function(question) {
+    return String(question.TYPE || "RATING").toUpperCase() === "RATING";
+  });
+  const categories = [];
+  ratingQuestions.forEach(function(question) {
+    const category = normalizeCategory_(question.CATEGORY);
+    if (categories.indexOf(category) === -1) categories.push(category);
+  });
+
+  const evaluationsByTarget = {};
+  getAllRecords_("Evaluations").forEach(function(candidate) {
+    if (String(candidate["CYCLE ID"]) !== String(evaluation["CYCLE ID"]) ||
+        String(candidate["EVALUATOR ID"]) !== String(evaluation["EVALUATOR ID"])) return;
+    const targetId = String(candidate["TARGET ID"]);
+    if (evaluationsByTarget[targetId]) {
+      throw apiException_("CONFLICT", "Duplicate evaluations exist for a target student.");
+    }
+    evaluationsByTarget[targetId] = candidate;
+  });
+
+  const evaluationIdsByTarget = {};
+  peerIds.forEach(function(targetId) {
+    const candidate = evaluationsByTarget[targetId];
+    if (candidate) evaluationIdsByTarget[targetId] = String(candidate["EVALUATION ID"]);
+  });
+  const evaluationIds = {};
+  Object.keys(evaluationIdsByTarget).forEach(function(targetId) {
+    evaluationIds[evaluationIdsByTarget[targetId]] = targetId;
+  });
+  const answersByTargetAndQuestion = {};
+  getAllRecords_("Ratings").forEach(function(rating) {
+    const evaluationId = String(rating["EVALUATION ID"]);
+    const targetId = evaluationIds[evaluationId];
+    if (!targetId ||
+        String(rating["CYCLE ID"]) !== String(evaluation["CYCLE ID"]) ||
+        String(rating["EVALUATOR ID"]) !== String(evaluation["EVALUATOR ID"]) ||
+        String(rating["TARGET ID"]) !== targetId) return;
+    answersByTargetAndQuestion[targetId] =
+      answersByTargetAndQuestion[targetId] || {};
+    answersByTargetAndQuestion[targetId][String(rating["CYCLE QUESTION ID"])] =
+      rating.ANSWER;
+  });
+
+  categories.forEach(function(category) {
+    const categoryQuestions = ratingQuestions.filter(function(question) {
+      return normalizeCategory_(question.CATEGORY) === category;
+    });
+    const averages = [];
+    for (let peerIndex = 0; peerIndex < peerIds.length; peerIndex += 1) {
+      const targetId = peerIds[peerIndex];
+      if (!evaluationsByTarget[targetId]) return;
+      const answers = answersByTargetAndQuestion[targetId] || {};
+      let totalTenths = 0;
+      let count = 0;
+      for (let questionIndex = 0; questionIndex < categoryQuestions.length; questionIndex += 1) {
+        const question = categoryQuestions[questionIndex];
+        const answer = answers[String(question["CYCLE QUESTION ID"])];
+        if (answer === "" || answer === undefined || answer === null) {
+          if (String(question.REQUIRED).toLowerCase() === "true") return;
+          continue;
+        }
+        totalTenths += ratingTenths_(Number(answer));
+        count += 1;
+      }
+      if (!count) return;
+      averages.push({ totalTenths: totalTenths, count: count });
+    }
+
+    const first = averages[0];
+    const allIdentical = averages.every(function(average) {
+      return average.totalTenths * first.count === first.totalTenths * average.count;
+    });
+    if (allIdentical) {
+      throw apiException_(
+        "VALIDATION",
+        categoryLabel_(category) +
+          ": Please distribute your ratings within each evaluation category. " +
+          "You cannot assign the exact same rating to all group members."
+      );
+    }
+  });
+}
+
+function ratingTenths_(value) {
+  // Ratings are validated in 0.1 steps, so integer tenths avoid rounding averages.
+  return Math.round(value * 10);
 }
 
 function applyEvaluationDraft_(cycleId, targetId, answers, student) {

@@ -176,27 +176,38 @@ function EvaluationLoadingSkeleton({ submitting }: { submitting: boolean }) {
 			className="evaluation-loading-skeleton"
 			role="status"
 		>
-			<div aria-hidden="true" className="evaluation-skeleton-tabs">
-				<span className="skeleton evaluation-skeleton-tab" />
-				<span className="skeleton evaluation-skeleton-tab" />
-				<span className="skeleton evaluation-skeleton-tab evaluation-skeleton-tab-short" />
-			</div>
-			<div aria-hidden="true" className="evaluation-skeleton-progress">
-				<span className="skeleton evaluation-skeleton-progress-label" />
-				<span className="skeleton evaluation-skeleton-progress-label evaluation-skeleton-progress-label-short" />
-				<span className="skeleton evaluation-skeleton-progress-track" />
-			</div>
-			<div aria-hidden="true" className="evaluation-skeleton-question">
-				<span className="skeleton evaluation-skeleton-question-count" />
-				<span className="skeleton evaluation-skeleton-question-line" />
-				<span className="skeleton evaluation-skeleton-question-line evaluation-skeleton-question-line-short" />
-				<span className="skeleton evaluation-skeleton-description" />
-				<span className="skeleton evaluation-skeleton-control" />
-			</div>
-			<div aria-hidden="true" className="evaluation-skeleton-actions">
-				<span className="skeleton evaluation-skeleton-button" />
-				<span className="skeleton evaluation-skeleton-button evaluation-skeleton-button-primary" />
-			</div>
+			{submitting ? (
+				<div aria-hidden="true" className="evaluation-submission-skeleton">
+					<span className="skeleton submission-skeleton-eyebrow" />
+					<span className="skeleton submission-skeleton-heading" />
+					<span className="skeleton submission-skeleton-description" />
+					<span className="skeleton submission-skeleton-button" />
+				</div>
+			) : (
+				<>
+					<div aria-hidden="true" className="evaluation-skeleton-tabs">
+						<span className="skeleton evaluation-skeleton-tab" />
+						<span className="skeleton evaluation-skeleton-tab" />
+						<span className="skeleton evaluation-skeleton-tab evaluation-skeleton-tab-short" />
+					</div>
+					<div aria-hidden="true" className="evaluation-skeleton-progress">
+						<span className="skeleton evaluation-skeleton-progress-label" />
+						<span className="skeleton evaluation-skeleton-progress-label evaluation-skeleton-progress-label-short" />
+						<span className="skeleton evaluation-skeleton-progress-track" />
+					</div>
+					<div aria-hidden="true" className="evaluation-skeleton-question">
+						<span className="skeleton evaluation-skeleton-question-count" />
+						<span className="skeleton evaluation-skeleton-question-line" />
+						<span className="skeleton evaluation-skeleton-question-line evaluation-skeleton-question-line-short" />
+						<span className="skeleton evaluation-skeleton-description" />
+						<span className="skeleton evaluation-skeleton-control" />
+					</div>
+					<div aria-hidden="true" className="evaluation-skeleton-actions">
+						<span className="skeleton evaluation-skeleton-button" />
+						<span className="skeleton evaluation-skeleton-button evaluation-skeleton-button-primary" />
+					</div>
+				</>
+			)}
 		</div>
 	);
 }
@@ -234,6 +245,10 @@ export default function App() {
 	const location = useLocation();
 	const [profile, setProfile] = useState<Profile | null>(null);
 	const [page, setPage] = useState<Page>("dashboard");
+	const [hasVisitedAdminRoute, setHasVisitedAdminRoute] = useState(
+		location.pathname === "/admin",
+	);
+	const [studentDataRevision, setStudentDataRevision] = useState(0);
 	const [authMode, setAuthMode] = useState<AuthMode>("login");
 	const [authTransition, setAuthTransition] = useState<
 		"idle" | "exit" | "enter"
@@ -276,6 +291,7 @@ export default function App() {
 		useState<EvaluationView>("questions");
 	const [evaluationGuidelinesOpen, setEvaluationGuidelinesOpen] =
 		useState(false);
+	const evaluationGuidelinesAcknowledgedRef = useRef(false);
 	const [ratings, setRatings] = useState<Ratings>({});
 	const [justifications, setJustifications] = useState<TextByTeammate>({});
 	const [formError, setFormError] = useState("");
@@ -284,6 +300,8 @@ export default function App() {
 	const authPanelRef = useRef<HTMLElement | null>(null);
 	const backgroundFieldRef = useRef<HTMLDivElement | null>(null);
 	const evaluationGuidelinesDialogRef = useRef<HTMLDialogElement>(null);
+	const loadedStudentDataKeyRef = useRef<string | null>(null);
+	const loadedEvaluationIdsRef = useRef(new Set<string>());
 	const backgroundSizeRef = useRef<BackgroundSize | null>(null);
 	const backgroundDotRefs = useRef<Array<HTMLSpanElement | null>>([]);
 	const backgroundPointerRef = useRef<DotOffset | null>(null);
@@ -364,8 +382,18 @@ export default function App() {
 	}, []);
 
 	useEffect(() => {
+		if (location.pathname === "/admin") {
+			setHasVisitedAdminRoute(true);
+		}
+	}, [location.pathname]);
+
+	useEffect(() => {
 		if (!profile || location.pathname === "/admin") return;
+		const studentDataKey = `${profile.studentId}:${studentDataRevision}`;
+		if (loadedStudentDataKeyRef.current === studentDataKey) return;
 		let cancelled = false;
+		let loadSucceeded = true;
+		loadedEvaluationIdsRef.current = new Set();
 		setDashboardLoading(true);
 		setQuestionsLoading(false);
 		setTeammateEvaluationLoading({});
@@ -414,6 +442,7 @@ export default function App() {
 				if (!cycle) {
 					setQuestionsLoading(false);
 					setTeammateEvaluationLoading({});
+					loadedStudentDataKeyRef.current = studentDataKey;
 					return;
 				}
 
@@ -430,9 +459,11 @@ export default function App() {
 								member.studentId,
 							);
 							if (cancelled) return;
+							loadedEvaluationIdsRef.current.add(member.studentId);
 							applySavedEvaluation(evaluation, questions);
 						} catch (error) {
 							if (!cancelled) {
+								loadSucceeded = false;
 								setApiError(
 									error instanceof Error
 										? error.message
@@ -449,7 +480,11 @@ export default function App() {
 						}
 					}),
 				);
+				if (!cancelled && loadSucceeded) {
+					loadedStudentDataKeyRef.current = studentDataKey;
+				}
 			} catch (error) {
+				loadSucceeded = false;
 				if (!cancelled) {
 					setTeammateEvaluationLoading({});
 					setApiError(
@@ -476,7 +511,7 @@ export default function App() {
 		return () => {
 			cancelled = true;
 		};
-	}, [profile, location.pathname, applySavedEvaluation]);
+	}, [profile, location.pathname, applySavedEvaluation, studentDataRevision]);
 
 	useEffect(() => {
 		const dialog = evaluationGuidelinesDialogRef.current;
@@ -485,6 +520,8 @@ export default function App() {
 		if (!evaluationGuidelinesOpen && dialog.open) dialog.close();
 	}, [evaluationGuidelinesOpen]);
 
+	// Route changes replace the background field element referenced below.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Route changes require observing the new background field node.
 	useEffect(() => {
 		if (authLoading) return;
 		const field = backgroundFieldRef.current;
@@ -528,7 +565,7 @@ export default function App() {
 				backgroundFrameRef.current = null;
 			}
 		};
-	}, [authLoading]);
+	}, [authLoading, location.pathname]);
 
 	useLayoutEffect(() => {
 		if (!isAuthPage) return;
@@ -586,6 +623,17 @@ export default function App() {
 		categories.find((category) => category.id === activeCategory) ??
 		categories[0];
 	const currentQuestion = currentCategory?.questions[questionIndex];
+	const currentQuestionText = currentQuestion?.text ?? "";
+	const questionColonIndex = currentQuestionText.indexOf(":");
+	const questionTitlePrefix =
+		questionColonIndex < 0
+			? ""
+			: currentQuestionText.slice(0, questionColonIndex).trim();
+	const questionTitle = questionTitlePrefix ? `${questionTitlePrefix}:` : "";
+	const questionDescription =
+		questionColonIndex < 0
+			? currentQuestionText.trim()
+			: currentQuestionText.slice(questionColonIndex + 1).trim();
 	const feedbackQuestion = cycleQuestions.find(
 		(question) => question.type === "TEXT",
 	);
@@ -765,6 +813,9 @@ export default function App() {
 		} catch {
 			clearSession();
 		}
+		loadedStudentDataKeyRef.current = null;
+		loadedEvaluationIdsRef.current = new Set();
+		evaluationGuidelinesAcknowledgedRef.current = false;
 		setProfile(null);
 		setHasDashboardSnapshot(false);
 		setDashboardLoading(false);
@@ -788,17 +839,39 @@ export default function App() {
 	async function startEvaluation(teammateId: string) {
 		if (!cycleDashboard?.cycle) return;
 		setSelectedId(teammateId);
-		setEvaluationGuidelinesOpen(evaluationStatuses[teammateId] !== "SUBMITTED");
+		setEvaluationGuidelinesOpen(
+			evaluationStatuses[teammateId] !== "SUBMITTED" &&
+				!evaluationGuidelinesAcknowledgedRef.current,
+		);
 		setQuestionIndex(0);
 		setFormError("");
 		setNotice("");
 		setPage("evaluation");
+		if (loadedEvaluationIdsRef.current.has(teammateId)) {
+			setEvaluationView(
+				evaluationStatuses[teammateId] === "SUBMITTED"
+					? "submitted"
+					: "questions",
+			);
+			const firstCategory = categories.find((category) =>
+				category.questions.some(
+					(_, index) =>
+						ratings[teammateId]?.[category.id]?.[index] === undefined,
+				),
+			);
+			setActiveCategory(
+				firstCategory?.id ?? categories[0]?.id ?? activeCategory,
+			);
+			return;
+		}
+
 		setEvaluationLoading(true);
 		try {
 			const evaluation = await getEvaluation(
 				cycleDashboard.cycle.id,
 				teammateId,
 			);
+			loadedEvaluationIdsRef.current.add(teammateId);
 			setEvaluationStatuses((current) => ({
 				...current,
 				[teammateId]: evaluation.status,
@@ -1070,7 +1143,7 @@ export default function App() {
 	if (authLoading) {
 		return (
 			<main className="workspace">
-				<p role="status">Restoring your PeerTrack session…</p>
+				<p role="status">Restoring your Peer Evaluation session…</p>
 			</main>
 		);
 	}
@@ -1339,54 +1412,27 @@ export default function App() {
 		);
 	}
 
-	if (location.pathname === "/admin") {
-		if (profile.role !== "ADMIN") {
-			return (
-				<main className="workspace">
-					<p className="form-error" role="alert">
-						Administrator access is required to view this page.
-					</p>
-					<button className="button secondary" onClick={signOut} type="button">
-						Sign out
-					</button>
-				</main>
-			);
-		}
+	const isAdminRoute = location.pathname === "/admin";
+	if (isAdminRoute && profile.role !== "ADMIN") {
 		return (
-			<div
-				className="app-shell"
-				onPointerLeave={resetBackgroundDots}
-				onPointerMove={moveBackgroundDots}
-			>
-				{backgroundDotField}
-				<header className="topbar">
-					<div className="brand">
-						<img
-							className="brand-logo"
-							src={PeerTrackLogo}
-							alt=""
-							aria-hidden="true"
-						/>
-						<span>Peer Evaluation</span>
-					</div>
-					<nav className="header-actions" aria-label="Account navigation">
-						<button className="header-link" onClick={signOut} type="button">
-							Sign out
-						</button>
-					</nav>
-				</header>
-				<AdminDashboard />
-			</div>
+			<main className="workspace">
+				<p className="form-error" role="alert">
+					Administrator access is required to view this page.
+				</p>
+				<button className="button secondary" onClick={signOut} type="button">
+					Sign out
+				</button>
+			</main>
 		);
 	}
 
-	return (
+	const studentPage = (
 		<div
 			className="app-shell"
 			onPointerLeave={resetBackgroundDots}
 			onPointerMove={moveBackgroundDots}
 		>
-			{backgroundDotField}
+			{!isAdminRoute && backgroundDotField}
 			<header className="topbar">
 				<div className="brand">
 					<img
@@ -1451,7 +1497,10 @@ export default function App() {
 					<div className="admin-dialog-actions">
 						<button
 							className="button primary"
-							onClick={() => setEvaluationGuidelinesOpen(false)}
+							onClick={() => {
+								evaluationGuidelinesAcknowledgedRef.current = true;
+								setEvaluationGuidelinesOpen(false);
+							}}
 							type="button"
 						>
 							Got it, Start Evaluation
@@ -1702,7 +1751,11 @@ export default function App() {
 										}
 										key={teammate.id}
 										onClick={() => startEvaluation(teammate.id)}
-										disabled={evaluationLoading || !cycleDashboard?.cycle}
+										disabled={
+											evaluationLoading ||
+											teammateEvaluationLoading[teammate.id] === true ||
+											!cycleDashboard?.cycle
+										}
 										type="button"
 									>
 										<span>{teammate.name}</span>
@@ -1834,13 +1887,11 @@ export default function App() {
 											</div>
 										</div>
 										<div className="question-card">
-											<p className="question-count">
-												{currentCategory.name} · Question {questionIndex + 1} of{" "}
-												{currentCategory?.questions.length ?? 0}
-											</p>
-											<h3>{currentQuestion?.text}</h3>
-											<p className="muted">
-												Rate the contribution you observed during the course.
+											{questionTitle && (
+												<h3 className="question-title">{questionTitle}</h3>
+											)}
+											<p className="question-description">
+												{questionDescription}
 											</p>
 											<fieldset>
 												<legend>Rating · 1 is lowest, 10 is highest</legend>
@@ -2135,5 +2186,45 @@ export default function App() {
 				</main>
 			)}
 		</div>
+	);
+
+	if (profile.role !== "ADMIN") return studentPage;
+
+	return (
+		<>
+			{(hasVisitedAdminRoute || isAdminRoute) && (
+				<div hidden={!isAdminRoute}>
+					<div
+						className="app-shell"
+						onPointerLeave={resetBackgroundDots}
+						onPointerMove={moveBackgroundDots}
+					>
+						{isAdminRoute && backgroundDotField}
+						<header className="topbar">
+							<div className="brand">
+								<img
+									className="brand-logo"
+									src={PeerTrackLogo}
+									alt=""
+									aria-hidden="true"
+								/>
+								<span>Peer Evaluation</span>
+							</div>
+							<nav className="header-actions" aria-label="Account navigation">
+								<button className="header-link" onClick={signOut} type="button">
+									Sign out
+								</button>
+							</nav>
+						</header>
+						<AdminDashboard
+							onEvaluationDataChanged={() =>
+								setStudentDataRevision((revision) => revision + 1)
+							}
+						/>
+					</div>
+				</div>
+			)}
+			{!isAdminRoute && studentPage}
+		</>
 	);
 }

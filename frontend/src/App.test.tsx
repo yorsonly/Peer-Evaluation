@@ -23,20 +23,30 @@ const api = vi.hoisted(() => ({
 	getEvaluation: vi.fn(),
 	saveEvaluationDraft: vi.fn(),
 	submitEvaluation: vi.fn(),
+	listEvaluationPeriods: vi.fn(),
+	listAdminGroups: vi.fn(),
+	getCycleResults: vi.fn(),
+	createEvaluationPeriod: vi.fn(),
+	setEvaluationPeriodStatus: vi.fn(),
 }));
 
 vi.mock("./api/peerTrackApi", () => ({
 	browserWritesEnabled: () => true,
 	clearSession: vi.fn(),
+	createEvaluationPeriod: api.createEvaluationPeriod,
 	getCurrentStudent: vi.fn(),
+	getCycleResults: api.getCycleResults,
 	getEvaluation: api.getEvaluation,
 	getStudentEvaluationDashboard: api.getStudentEvaluationDashboard,
 	hasAccessToken: () => false,
+	listAdminGroups: api.listAdminGroups,
+	listEvaluationPeriods: api.listEvaluationPeriods,
 	listCycleQuestions: api.listCycleQuestions,
 	loginStudent: api.loginStudent,
 	logoutStudent: vi.fn(),
 	registerStudent: vi.fn(),
 	saveEvaluationDraft: api.saveEvaluationDraft,
+	setEvaluationPeriodStatus: api.setEvaluationPeriodStatus,
 	submitEvaluation: api.submitEvaluation,
 }));
 
@@ -168,6 +178,15 @@ beforeEach(() => {
 		answers: [],
 	});
 	api.submitEvaluation.mockResolvedValue(undefined);
+	api.listEvaluationPeriods.mockResolvedValue([]);
+	api.listAdminGroups.mockResolvedValue([]);
+	api.getCycleResults.mockResolvedValue({
+		cycleId: "cycle-1",
+		cycleName: "Midterms",
+		subject: "Capstone 1",
+		submittedEvaluationCount: 0,
+		students: [],
+	});
 });
 afterEach(() => {
 	cleanup();
@@ -206,10 +225,13 @@ it("loads teammate and cycle questions from the API and saves a draft", async ()
 	);
 
 	expect(
-		screen.getByRole("heading", {
+		screen.getByText("The teammate contributed to planning."),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("heading", {
 			name: "The teammate contributed to planning.",
 		}),
-	).toBeInTheDocument();
+	).not.toBeInTheDocument();
 
 	await user.click(screen.getByRole("button", { name: "Save draft" }));
 	expect(api.saveEvaluationDraft).toHaveBeenCalledWith({
@@ -222,9 +244,15 @@ it("loads teammate and cycle questions from the API and saves a draft", async ()
 	});
 });
 
-it("refreshes the student dashboard after returning from the admin route", async () => {
+it("shows the evaluation guidelines only once when switching teammates", async () => {
 	api.getStudentEvaluationDashboard.mockResolvedValueOnce({
-		cycle: null,
+		cycle: {
+			id: "cycle-1",
+			subject: "Capstone 1",
+			name: "Midterms",
+			categories: ["requirements-and-planning"],
+			status: "Open",
+		},
 		group: {
 			id: "TEAM-1",
 			code: "TEAM-1",
@@ -248,11 +276,127 @@ it("refreshes the student dashboard after returning from the admin route", async
 					section: "A",
 					teamCode: "TEAM-1",
 				},
+				{
+					studentId: "student-3",
+					name: "Jordan Lee",
+					email: "jordan@cit.edu",
+					subject: "Capstone 1",
+					section: "A",
+					teamCode: "TEAM-1",
+				},
 			],
 		},
 		evaluations: [],
 	});
+	api.getEvaluation.mockImplementation(
+		async (cycleId: string, targetId: string) => ({
+			cycleId,
+			targetId,
+			status: "NOT_STARTED",
+			answers: [],
+		}),
+	);
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter>
+			<App />
+		</MemoryRouter>,
+	);
 
+	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Password"), "password123");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+	const alexButton = await screen.findByRole("button", { name: /Alex Santos/ });
+	await waitFor(() => expect(alexButton).toBeEnabled());
+	await user.click(alexButton);
+	await user.click(
+		screen.getByRole("button", { name: "Got it, Start Evaluation" }),
+	);
+	fireEvent.change(await screen.findByLabelText("Rating"), {
+		target: { value: "6.5" },
+	});
+	expect(screen.getByText("6.5")).toBeInTheDocument();
+
+	const jordanButton = screen.getByRole("button", { name: /Jordan Lee/ });
+	await waitFor(() => expect(jordanButton).toBeEnabled());
+	await user.click(jordanButton);
+	await waitFor(() =>
+		expect(screen.getByRole("heading", { name: "Jordan Lee" })).toBeVisible(),
+	);
+	fireEvent.change(screen.getByLabelText("Rating"), {
+		target: { value: "8.5" },
+	});
+	await user.click(screen.getByRole("button", { name: /Alex Santos/ }));
+
+	expect(screen.getByRole("heading", { name: "Alex Santos" })).toBeVisible();
+	expect(screen.getByLabelText("Rating")).toHaveValue("6.5");
+	expect(api.getEvaluation).toHaveBeenCalledTimes(2);
+	expect(
+		screen.queryByRole("heading", {
+			name: "Don't Give Everyone the Same Rating",
+		}),
+	).not.toBeInTheDocument();
+});
+
+it("splits colon-delimited questions into a title and description", async () => {
+	api.listCycleQuestions.mockResolvedValueOnce([
+		{
+			id: "cq-1",
+			questionId: "Q001",
+			category: "requirements-and-planning",
+			position: 1,
+			type: "RATING",
+			required: true,
+			text: "MVP Validation Planning: Actively participated in preparing the MVP: validation process.",
+			subject: "Capstone 1",
+		},
+		{
+			id: "cq-feedback",
+			questionId: "Q041",
+			category: "overall-feedback",
+			position: 41,
+			type: "TEXT",
+			required: false,
+			text: "Overall Feedback",
+			subject: "Capstone 1",
+		},
+	]);
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter>
+			<App />
+		</MemoryRouter>,
+	);
+
+	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Password"), "password123");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+	const teammateButton = await screen.findByRole("button", {
+		name: /Alex Santos/,
+	});
+	await waitFor(() => expect(teammateButton).toBeEnabled());
+	await user.click(teammateButton);
+	await user.click(
+		screen.getByRole("button", { name: "Got it, Start Evaluation" }),
+	);
+
+	expect(
+		await screen.findByRole("heading", { name: "MVP Validation Planning:" }),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText(
+			"Actively participated in preparing the MVP: validation process.",
+		),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByText("Requirements and Planning · Question 1 of 1"),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByText("Rate the contribution you observed during the course."),
+	).not.toBeInTheDocument();
+});
+
+it("preserves student dashboard data when returning from another route", async () => {
 	const user = userEvent.setup();
 	render(
 		<MemoryRouter initialEntries={["/"]}>
@@ -267,26 +411,73 @@ it("refreshes the student dashboard after returning from the admin route", async
 	const teammateButton = await screen.findByRole("button", {
 		name: /Alex Santos/,
 	});
-	expect(teammateButton).toBeDisabled();
+	await waitFor(() => expect(teammateButton).toBeEnabled());
+	await user.click(teammateButton);
+	await user.click(
+		screen.getByRole("button", { name: "Got it, Start Evaluation" }),
+	);
+	fireEvent.change(await screen.findByLabelText("Rating"), {
+		target: { value: "6.5" },
+	});
+	expect(screen.getByText("6.5")).toBeInTheDocument();
 
 	await user.click(screen.getByRole("button", { name: "Open admin route" }));
 	await user.click(
 		screen.getByRole("button", { name: "Return to student route" }),
 	);
 
-	await screen.findByText("Midterms · Open");
-	expect(api.getStudentEvaluationDashboard).toHaveBeenCalledTimes(2);
-	const refreshedTeammateButton = screen.getByRole("button", {
-		name: /Alex Santos/,
+	expect(await screen.findByLabelText("Rating")).toHaveValue("6.5");
+	expect(api.getStudentEvaluationDashboard).toHaveBeenCalledTimes(1);
+	expect(api.getEvaluation).toHaveBeenCalledTimes(1);
+});
+
+it("preserves the mounted admin dashboard and its filters across navigation", async () => {
+	api.loginStudent.mockResolvedValueOnce({
+		accessToken: "token",
+		expiresAt: "2030-01-01T00:00:00Z",
+		student: {
+			studentId: "student-1",
+			name: "Maya Chen",
+			email: "maya@cit.edu",
+			subject: "Capstone 1",
+			section: "A",
+			teamCode: "TEAM-1",
+			role: "ADMIN",
+		},
 	});
-	await waitFor(() => expect(refreshedTeammateButton).toBeEnabled());
-	await user.click(refreshedTeammateButton);
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter initialEntries={["/"]}>
+			<TestRouteControls />
+			<App />
+		</MemoryRouter>,
+	);
+
+	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Password"), "password123");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+	await user.click(screen.getByRole("button", { name: "Open admin route" }));
+	await screen.findByRole("heading", { name: "Evaluation management" });
+	await user.click(
+		screen.getByRole("button", { name: "Group & student results" }),
+	);
+	const search = await screen.findByRole("searchbox", {
+		name: "Search groups or members",
+	});
+	await user.type(search, "TEAM-1");
+
+	await user.click(
+		screen.getByRole("button", { name: "Return to student route" }),
+	);
+	await user.click(screen.getByRole("button", { name: "Open admin route" }));
 
 	expect(
-		await screen.findByRole("heading", {
-			name: "The teammate contributed to planning.",
+		await screen.findByRole("searchbox", {
+			name: "Search groups or members",
 		}),
-	).toBeInTheDocument();
+	).toHaveValue("TEAM-1");
+	expect(api.listEvaluationPeriods).toHaveBeenCalledTimes(1);
+	expect(api.listAdminGroups).toHaveBeenCalledTimes(1);
 });
 
 it("shows loading skeletons while dashboard and saved evaluation data load", async () => {
@@ -375,9 +566,7 @@ it("shows loading skeletons while dashboard and saved evaluation data load", asy
 		});
 	});
 	expect(
-		await screen.findByRole("heading", {
-			name: "The teammate contributed to planning.",
-		}),
+		await screen.findByText("The teammate contributed to planning."),
 	).toBeInTheDocument();
 });
 
@@ -385,7 +574,7 @@ it("shows a submission skeleton until the evaluation request completes", async (
 	const submissionRequest = deferred<void>();
 	api.submitEvaluation.mockReturnValue(submissionRequest.promise);
 	const user = userEvent.setup();
-	render(
+	const { container } = render(
 		<MemoryRouter>
 			<App />
 		</MemoryRouter>,
@@ -411,6 +600,12 @@ it("shows a submission skeleton until the evaluation request completes", async (
 	expect(
 		await screen.findByRole("status", { name: "Submitting evaluation" }),
 	).toBeInTheDocument();
+	expect(
+		container.querySelector(".evaluation-submission-skeleton"),
+	).toBeInTheDocument();
+	expect(
+		container.querySelector(".evaluation-skeleton-question"),
+	).not.toBeInTheDocument();
 	expect(
 		screen.queryByRole("button", { name: "Submit evaluation" }),
 	).not.toBeInTheDocument();
