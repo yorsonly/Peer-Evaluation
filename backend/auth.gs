@@ -130,7 +130,7 @@ function sendTemporaryPinEmail_(recipient, studentName, pin) {
   const escapedPin = escapeHtml_(pin);
   const plainText = [
     "Peer Evaluation",
-    "CEBU INSTITUTE OF TECHNOLOGY - UNIVERSITY",
+    "WILDCAT INNOVATION LABS",
     "",
     "Hello " + greetingName + ",",
     "",
