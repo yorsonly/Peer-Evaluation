@@ -2,6 +2,10 @@
 	margin: 0 0 24px;
 }
 
+.evaluation-guidelines-dialog {
+	width: min(520px, calc(100vw - 32px));
+}
+
 .category-tabs button {
 	display: flex;
 	align-items: center;
@@ -11,6 +15,16 @@
 .tab-count {
 	color: var(--muted);
 	font-size: 10px;
+}
+
+.category-warning-indicator {
+	color: #8a2c1f;
+	font-size: 10px;
+	font-weight: 500;
+}
+
+.category-rating-warning {
+	margin: 12px 0;
 }
 
 .overall-progress {

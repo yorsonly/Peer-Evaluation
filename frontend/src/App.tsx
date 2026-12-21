@@ -50,12 +50,51 @@ type CategoryView = {
 	questions: CycleQuestion[];
 };
 
+const identicalRatingsMessage =
+	"Please distribute your ratings within each evaluation category. You cannot assign the exact same rating to all group members.";
+
+function ratingTenths(value: number) {
+	// Ratings use 0.1 steps, so integer tenths compare averages without rounding them.
+	return Math.round(value * 10);
+}
+
 const categoryLabels: Record<CategoryId, string> = {
 	"requirements-and-planning": "Requirements and Planning",
 	"design-and-development": "Design and Development",
 	"final-software-project-completion": "Final Software Project Completion",
 	research: "Research",
 };
+
+function findIdenticalCompletedCategories(
+	targetIds: string[],
+	categories: CategoryView[],
+	ratings: Ratings,
+) {
+	if (targetIds.length < 2) return [];
+
+	const identicalCategories: CategoryId[] = [];
+	for (const category of categories) {
+		const categoryTotals = targetIds.map((targetId) => {
+			const answers = category.questions.map(
+				(_, index) => ratings[targetId]?.[category.id]?.[index],
+			);
+			if (
+				!answers.every(
+					(answer): answer is number =>
+						typeof answer === "number" && Number.isFinite(answer),
+				)
+			) {
+				return null;
+			}
+			return answers.reduce((total, answer) => total + ratingTenths(answer), 0);
+		});
+		if (categoryTotals.some((total) => total === null)) continue;
+		if (categoryTotals.every((total) => total === categoryTotals[0])) {
+			identicalCategories.push(category.id);
+		}
+	}
+	return identicalCategories;
+}
 
 function createBackgroundGrid(width: number, height: number): BackgroundDot[] {
 	const spacing = Math.max(44, Math.min(56, width / 24));
@@ -235,6 +274,8 @@ export default function App() {
 	const [questionIndex, setQuestionIndex] = useState(0);
 	const [evaluationView, setEvaluationView] =
 		useState<EvaluationView>("questions");
+	const [evaluationGuidelinesOpen, setEvaluationGuidelinesOpen] =
+		useState(false);
 	const [ratings, setRatings] = useState<Ratings>({});
 	const [justifications, setJustifications] = useState<TextByTeammate>({});
 	const [formError, setFormError] = useState("");
@@ -242,6 +283,7 @@ export default function App() {
 	const [backgroundDots, setBackgroundDots] = useState<BackgroundDot[]>([]);
 	const authPanelRef = useRef<HTMLElement | null>(null);
 	const backgroundFieldRef = useRef<HTMLDivElement | null>(null);
+	const evaluationGuidelinesDialogRef = useRef<HTMLDialogElement>(null);
 	const backgroundSizeRef = useRef<BackgroundSize | null>(null);
 	const backgroundDotRefs = useRef<Array<HTMLSpanElement | null>>([]);
 	const backgroundPointerRef = useRef<DotOffset | null>(null);
@@ -437,6 +479,13 @@ export default function App() {
 	}, [profile, location.pathname, applySavedEvaluation]);
 
 	useEffect(() => {
+		const dialog = evaluationGuidelinesDialogRef.current;
+		if (!dialog) return;
+		if (evaluationGuidelinesOpen && !dialog.open) dialog.showModal();
+		if (!evaluationGuidelinesOpen && dialog.open) dialog.close();
+	}, [evaluationGuidelinesOpen]);
+
+	useEffect(() => {
 		if (authLoading) return;
 		const field = backgroundFieldRef.current;
 		if (!field) return;
@@ -517,6 +566,15 @@ export default function App() {
 			(question) => question.type === "RATING" && question.category === id,
 		),
 	}));
+	const identicalCategories = Object.values(teammateEvaluationLoading).some(
+		Boolean,
+	)
+		? []
+		: findIdenticalCompletedCategories(
+				teammates.map((teammate) => teammate.id),
+				categories,
+				ratings,
+			);
 	const totalQuestions = categories.reduce(
 		(total, category) => total + category.questions.length,
 		0,
@@ -730,6 +788,7 @@ export default function App() {
 	async function startEvaluation(teammateId: string) {
 		if (!cycleDashboard?.cycle) return;
 		setSelectedId(teammateId);
+		setEvaluationGuidelinesOpen(evaluationStatuses[teammateId] !== "SUBMITTED");
 		setQuestionIndex(0);
 		setFormError("");
 		setNotice("");
@@ -931,6 +990,19 @@ export default function App() {
 			setFormError(
 				`Complete all ${totalQuestions} rating questions before submitting.`,
 			);
+			return;
+		}
+		if (Object.values(teammateEvaluationLoading).some(Boolean)) {
+			setFormError(
+				"Wait for saved group evaluations to finish loading before submitting.",
+			);
+			return;
+		}
+		if (identicalCategories.length) {
+			const categoryName =
+				categories.find((category) => category.id === identicalCategories[0])
+					?.name ?? identicalCategories[0];
+			setFormError(`${categoryName}: ${identicalRatingsMessage}`);
 			return;
 		}
 		if (needsJustification && !justifications[selectedId]?.trim()) {
@@ -1351,6 +1423,43 @@ export default function App() {
 				</nav>
 			</header>
 
+			<dialog
+				aria-labelledby="evaluation-guidelines-title evaluation-guidelines-heading"
+				className="admin-create-dialog evaluation-guidelines-dialog"
+				onCancel={(event) => event.preventDefault()}
+				onClose={() => setEvaluationGuidelinesOpen(false)}
+				ref={evaluationGuidelinesDialogRef}
+			>
+				<div className="admin-create-dialog-card">
+					<div className="admin-dialog-heading">
+						<div>
+							<p className="eyebrow" id="evaluation-guidelines-title">
+								Before You Begin
+							</p>
+							<h2 id="evaluation-guidelines-heading">
+								Don't Give Everyone the Same Rating
+							</h2>
+						</div>
+					</div>
+					<p className="muted admin-period-confirm-copy">
+						You can give members similar or repeated ratings, but at least one
+						member must have a different average rating in each category.
+					</p>
+					<p className="muted admin-period-confirm-copy">
+						Please rate each member fairly based on their contributions.
+					</p>
+					<div className="admin-dialog-actions">
+						<button
+							className="button primary"
+							onClick={() => setEvaluationGuidelinesOpen(false)}
+							type="button"
+						>
+							Got it, Start Evaluation
+						</button>
+					</div>
+				</div>
+			</dialog>
+
 			{page === "dashboard" && (
 				<main className="workspace dashboard-workspace">
 					<section className="dashboard-content">
@@ -1698,6 +1807,11 @@ export default function App() {
 													<span className="tab-count">
 														{answered}/{category.questions.length}
 													</span>
+													{identicalCategories.includes(category.id) && (
+														<span className="category-warning-indicator">
+															Needs adjustment
+														</span>
+													)}
 												</button>
 											);
 										})}
@@ -1787,6 +1901,14 @@ export default function App() {
 												</div>
 											</fieldset>
 										</div>
+										{identicalCategories.includes(activeCategory) && (
+											<p
+												className="form-error category-rating-warning"
+												role="alert"
+											>
+												{currentCategory.name}: {identicalRatingsMessage}
+											</p>
+										)}
 										{formError && <p className="form-error">{formError}</p>}
 										{notice && <p className="success-message">{notice}</p>}
 										<div className="panel-actions evaluation-actions">
@@ -1862,6 +1984,15 @@ export default function App() {
 												/>
 											</label>
 										</div>
+										{identicalCategories.map((categoryId) => (
+											<p
+												className="form-error category-rating-warning"
+												key={categoryId}
+												role="alert"
+											>
+												{categoryLabels[categoryId]}: {identicalRatingsMessage}
+											</p>
+										))}
 										{formError && (
 											<p
 												className="form-error"
@@ -1929,6 +2060,14 @@ export default function App() {
 														Edit answers
 													</button>
 												</div>
+												{identicalCategories.includes(category.id) && (
+													<p
+														className="form-error category-rating-warning"
+														role="alert"
+													>
+														{category.name}: {identicalRatingsMessage}
+													</p>
+												)}
 												<ol className="review-ratings">
 													{category.questions.map((question, index) => (
 														<li key={question.id}>
