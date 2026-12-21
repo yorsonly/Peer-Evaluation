@@ -1345,7 +1345,7 @@ export default function App() {
 							) : authMode === "login" ? (
 								<form className="form-stack" onSubmit={handleLogin}>
 									<label className="field-label">
-										Email address
+										Institutional email
 										<input
 											autoComplete="email"
 											className="field-control"
@@ -1437,7 +1437,7 @@ export default function App() {
 										/>
 									</label>
 									<label className="field-label">
-										Email address
+										Institutional email
 										<input
 											autoComplete="email"
 											className="field-control"

@@ -231,7 +231,7 @@ it("requires a new password after the temporary PIN is used", async () => {
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "12345678");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	expect(
@@ -287,7 +287,7 @@ it("loads teammate and cycle questions from the API and saves a draft", async ()
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	const teammateButton = await screen.findByRole("button", {
@@ -388,7 +388,7 @@ it("shows the evaluation guidelines only once when switching teammates", async (
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	const alexButton = await screen.findByRole("button", { name: /Alex Santos/ });
@@ -453,7 +453,7 @@ it("splits colon-delimited questions into a title and description", async () => 
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	const teammateButton = await screen.findByRole("button", {
@@ -490,7 +490,7 @@ it("preserves student dashboard data when returning from another route", async (
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	const teammateButton = await screen.findByRole("button", {
@@ -538,7 +538,7 @@ it("preserves the mounted admin dashboard and its filters across navigation", as
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	await user.click(screen.getByRole("button", { name: "Open admin route" }));
@@ -578,7 +578,7 @@ it("shows loading skeletons while dashboard and saved evaluation data load", asy
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 
@@ -665,7 +665,7 @@ it("shows a submission skeleton until the evaluation request completes", async (
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	const teammateButton = await screen.findByRole("button", {
@@ -785,7 +785,7 @@ it("shows and clears category warnings as current ratings change", async () => {
 		</MemoryRouter>,
 	);
 
-	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
 	await user.type(screen.getByLabelText("Password"), "password123");
 	await user.click(screen.getByRole("button", { name: "Sign in" }));
 	const teammateButton = await screen.findByRole("button", { name: /Sam Lee/ });

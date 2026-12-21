@@ -36,9 +36,10 @@ npm run dev
 The app runs at `http://localhost:5173`; the admin preview is at
 `http://localhost:5173/admin`.
 
-Set `VITE_PEERTRACK_API_URL` in `frontend/.env.local` to the Apps Script web app URL.
+The browser sends API requests to the same-origin `/api/peertrack` proxy. Configure
+`PEERTRACK_API_URL` and `PEERTRACK_BROWSER_WRITES_ENABLED` in the server-side API runtime.
 Keep `VITE_PEERTRACK_BROWSER_WRITES_ENABLED` unset while authentication, deployment,
-CORS, and unauthorized-access behavior are unverified.
+and unauthorized-access behavior are unverified.
 Do not put credentials, PINs, verification tokens, or student data in frontend environment
 variables.
 

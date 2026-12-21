@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_PEERTRACK_API_URL;
+const API_URL = "/api/peertrack";
 const SESSION_STORAGE_KEY = "peertrack.accessToken";
 const BROWSER_WRITES_ENABLED =
 	import.meta.env.VITE_PEERTRACK_BROWSER_WRITES_ENABLED === "true";
@@ -136,20 +136,16 @@ interface HealthResponse {
 }
 
 async function post<T>(action: string, values: Record<string, unknown> = {}) {
-	if (!API_URL) {
-		throw new Error("Apps Script API URL is missing.");
-	}
-
 	let response: Response;
 	try {
 		response = await fetch(API_URL, {
 			method: "POST",
-			headers: { "Content-Type": "text/plain;charset=utf-8" },
+			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ action, ...values }),
 		});
 	} catch (error) {
 		throw new Error(
-			"Could not reach the Apps Script API. Check its deployment and browser CORS settings.",
+			"Could not reach the PeerTrack API proxy. Check that /api/peertrack is configured.",
 			{ cause: error },
 		);
 	}
@@ -165,18 +161,12 @@ async function post<T>(action: string, values: Record<string, unknown> = {}) {
 }
 
 export async function checkBackendConnection(): Promise<HealthResponse> {
-	if (!API_URL) {
-		throw new Error("Apps Script API URL is missing.");
-	}
-	const url = new URL(API_URL);
-	url.searchParams.set("action", "health");
-
 	let response: Response;
 	try {
-		response = await fetch(url);
+		response = await fetch(`${API_URL}?action=health`);
 	} catch (error) {
 		throw new Error(
-			"Could not reach the Apps Script API. Check its deployment and browser CORS settings.",
+			"Could not reach the PeerTrack API proxy. Check that /api/peertrack is configured.",
 			{ cause: error },
 		);
 	}

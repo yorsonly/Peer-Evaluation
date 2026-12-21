@@ -7,7 +7,6 @@ afterEach(() => {
 });
 
 it("keeps browser writes disabled by default", async () => {
-	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
 	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "false");
 	const fetchMock = vi.fn();
 	vi.stubGlobal("fetch", fetchMock);
@@ -20,8 +19,27 @@ it("keeps browser writes disabled by default", async () => {
 	expect(fetchMock).not.toHaveBeenCalled();
 });
 
+it("checks backend health through the same API proxy", async () => {
+	const fetchMock = vi.fn().mockResolvedValue(
+		new Response(
+			JSON.stringify({
+				success: true,
+				message: "PeerTrack API is healthy.",
+				database: "Copy of PeerEvaluationDB",
+				environment: "test",
+			}),
+			{ status: 200 },
+		),
+	);
+	vi.stubGlobal("fetch", fetchMock);
+	const api = await import("./peerTrackApi");
+
+	await api.checkBackendConnection();
+
+	expect(fetchMock).toHaveBeenCalledWith("/api/peertrack?action=health");
+});
+
 it("uses the returned session token for protected period requests", async () => {
-	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
 	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	const fetchMock = vi
 		.fn()
@@ -76,13 +94,14 @@ it("uses the returned session token for protected period requests", async () => 
 		action: "admin.cycles.list",
 		accessToken: "session-token",
 	});
+	expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/peertrack");
+	expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/peertrack");
 	expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
-		"Content-Type": "text/plain;charset=utf-8",
+		"Content-Type": "application/json",
 	});
 });
 
 it("surfaces API validation errors", async () => {
-	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
 	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	vi.stubGlobal(
 		"fetch",
@@ -104,7 +123,6 @@ it("surfaces API validation errors", async () => {
 });
 
 it("registers with email and Student ID and changes the temporary PIN after login", async () => {
-	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
 	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	const student = {
 		studentId: "student-1",
@@ -178,7 +196,6 @@ it("registers with email and Student ID and changes the temporary PIN after logi
 });
 
 it("sends saved cycle-question answers with the signed-in session", async () => {
-	vi.stubEnv("VITE_PEERTRACK_API_URL", "https://example.test/exec");
 	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	const fetchMock = vi
 		.fn()
@@ -237,4 +254,6 @@ it("sends saved cycle-question answers with the signed-in session", async () => 
 		targetId: "student-2",
 		answers: [{ cycleQuestionId: "cq-1", answer: 8.5 }],
 	});
+	expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/peertrack");
+	expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/peertrack");
 });
