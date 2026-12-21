@@ -25,7 +25,6 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("./api/peerTrackApi", () => ({
-	browserWritesEnabled: () => true,
 	createEvaluationPeriod: api.createEvaluationPeriod,
 	getCycleResults: api.getCycleResults,
 	listAdminGroups: api.listAdminGroups,

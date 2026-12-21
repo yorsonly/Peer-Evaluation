@@ -11,7 +11,6 @@ import {
 import { useLocation } from "react-router-dom";
 import AdminDashboard from "./AdminDashboard";
 import {
-	browserWritesEnabled,
 	type CategoryId,
 	type CycleQuestion,
 	changeStudentPassword,
@@ -290,7 +289,6 @@ export default function App() {
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [authLoading, setAuthLoading] = useState(hasAccessToken());
 	const [apiError, setApiError] = useState("");
-	const [browserWritesAreEnabled] = useState(browserWritesEnabled());
 	const [activeCategory, setActiveCategory] = useState<CategoryId>(
 		"requirements-and-planning",
 	);
@@ -1325,9 +1323,7 @@ export default function App() {
 									)}
 									<button
 										className="button primary full-width"
-										disabled={
-											!browserWritesAreEnabled || passwordChangeSubmitting
-										}
+										disabled={passwordChangeSubmitting}
 										type="submit"
 									>
 										{passwordChangeSubmitting
@@ -1405,19 +1401,9 @@ export default function App() {
 											{loginError}
 										</p>
 									)}
-									<button
-										className="button primary full-width"
-										disabled={!browserWritesAreEnabled}
-										type="submit"
-									>
+									<button className="button primary full-width" type="submit">
 										Sign in
 									</button>
-									{!browserWritesAreEnabled && (
-										<p className="field-help">
-											Browser authentication is disabled until the Apps Script
-											deployment and access controls are verified.
-										</p>
-									)}
 								</form>
 							) : (
 								<form className="form-stack" onSubmit={handleRegister}>
@@ -1462,19 +1448,9 @@ export default function App() {
 											{notice}
 										</p>
 									)}
-									<button
-										className="button primary full-width"
-										disabled={!browserWritesAreEnabled}
-										type="submit"
-									>
+									<button className="button primary full-width" type="submit">
 										Create account
 									</button>
-									{!browserWritesAreEnabled && (
-										<p className="field-help">
-											Browser authentication is disabled until the Apps Script
-											deployment and access controls are verified.
-										</p>
-									)}
 								</form>
 							)}
 							{!mustChangePassword && (
@@ -1612,12 +1588,6 @@ export default function App() {
 							Complete one review for each eligible teammate in your group.
 						</p>
 
-						{!browserWritesAreEnabled && (
-							<p className="field-help">
-								Browser requests are disabled pending authentication,
-								deployment, CORS, and unauthorized-access verification.
-							</p>
-						)}
 						{apiError && (
 							<p className="form-error" role="alert">
 								{apiError}
@@ -2068,7 +2038,7 @@ export default function App() {
 											<div className="action-group">
 												<button
 													className="button secondary"
-													disabled={!browserWritesAreEnabled || isSubmitted}
+													disabled={isSubmitted}
 													onClick={saveSelectedDraft}
 													type="button"
 												>
@@ -2265,7 +2235,7 @@ export default function App() {
 											</button>
 											<button
 												className="button primary"
-												disabled={!browserWritesAreEnabled || isSubmitted}
+												disabled={isSubmitted}
 												onClick={submitEvaluation}
 												type="button"
 											>

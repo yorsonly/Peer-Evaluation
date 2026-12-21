@@ -6,17 +6,25 @@ afterEach(() => {
 	vi.resetModules();
 });
 
-it("keeps browser writes disabled by default", async () => {
-	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "false");
-	const fetchMock = vi.fn();
+it("sends writes to the server proxy without a client-side write flag", async () => {
+	const fetchMock = vi.fn().mockResolvedValue(
+		new Response(JSON.stringify({ error: "Browser writes are disabled" }), {
+			status: 403,
+		}),
+	);
 	vi.stubGlobal("fetch", fetchMock);
 	const api = await import("./peerTrackApi");
 
-	expect(api.browserWritesEnabled()).toBe(false);
 	await expect(
 		api.registerStudent({ email: "student@cit.edu", studentId: "S123456" }),
-	).rejects.toThrow("Browser database writes are disabled");
-	expect(fetchMock).not.toHaveBeenCalled();
+	).rejects.toThrow("HTTP 403");
+	expect(fetchMock).toHaveBeenCalledWith(
+		"/api/peertrack",
+		expect.objectContaining({
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+		}),
+	);
 });
 
 it("checks backend health through the same API proxy", async () => {
@@ -40,7 +48,6 @@ it("checks backend health through the same API proxy", async () => {
 });
 
 it("uses the returned session token for protected period requests", async () => {
-	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	const fetchMock = vi
 		.fn()
 		.mockResolvedValueOnce(
@@ -102,7 +109,6 @@ it("uses the returned session token for protected period requests", async () => 
 });
 
 it("surfaces API validation errors", async () => {
-	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	vi.stubGlobal(
 		"fetch",
 		vi.fn().mockResolvedValue(
@@ -123,7 +129,6 @@ it("surfaces API validation errors", async () => {
 });
 
 it("registers with email and Student ID and changes the temporary PIN after login", async () => {
-	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	const student = {
 		studentId: "student-1",
 		name: "Maya Chen",
@@ -196,7 +201,6 @@ it("registers with email and Student ID and changes the temporary PIN after logi
 });
 
 it("sends saved cycle-question answers with the signed-in session", async () => {
-	vi.stubEnv("VITE_PEERTRACK_BROWSER_WRITES_ENABLED", "true");
 	const fetchMock = vi
 		.fn()
 		.mockResolvedValueOnce(

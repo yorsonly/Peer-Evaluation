@@ -17,12 +17,11 @@ TypeScript, and Vite. The backend uses Google Apps Script and Google Sheets.
 - The frontend test suite uses mocked API responses. The Apps Script mock suite checks
   backend validation and spreadsheet operations.
 - No live Apps Script deployment or Google spreadsheet was available for this work, so
-  end-to-end persistence, deployment CORS, authentication, and unauthorized access have
+  end-to-end persistence, proxy deployment, authentication, and unauthorized access have
   not been verified. Do not treat the browser integration as production-ready.
-- Browser authentication and writes remain disabled unless
-  `VITE_PEERTRACK_BROWSER_WRITES_ENABLED=true` is explicitly set. Keep it unset until
-  the dedicated deployment/security checks below pass. Repository tests do not require
-  this flag in normal development.
+- The UI sends requests to the same-origin proxy. Its server-side
+  `PEERTRACK_BROWSER_WRITES_ENABLED` flag blocks non-GET requests unless explicitly set
+  to `true`; keep it disabled until the dedicated deployment/security checks below pass.
 - No spreadsheet data is changed by repository setup, builds, or tests.
 
 ## Frontend development
@@ -38,8 +37,8 @@ The app runs at `http://localhost:5173`; the admin preview is at
 
 The browser sends API requests to the same-origin `/api/peertrack` proxy. Configure
 `PEERTRACK_API_URL` and `PEERTRACK_BROWSER_WRITES_ENABLED` in the server-side API runtime.
-Keep `VITE_PEERTRACK_BROWSER_WRITES_ENABLED` unset while authentication, deployment,
-and unauthorized-access behavior are unverified.
+The proxy allows non-GET requests only when its server-side write flag is set to `true`;
+keep it disabled until authentication and unauthorized-access behavior are verified.
 Do not put credentials, PINs, verification tokens, or student data in frontend environment
 variables.
 

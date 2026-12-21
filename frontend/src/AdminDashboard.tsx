@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
-	browserWritesEnabled,
 	type CategoryId,
 	type CycleResults,
 	createEvaluationPeriod,
@@ -405,7 +404,6 @@ export default function AdminDashboard({
 		}
 	}
 
-	const browserWritesAreEnabled = browserWritesEnabled();
 	const categoriesForSubject =
 		subject === "Capstone 1" || subject === "Software Engineering 1"
 			? categories.slice(0, 2)
@@ -421,13 +419,10 @@ export default function AdminDashboard({
 				</p>
 
 				<div className="admin-preview-notice">
-					<strong>
-						{browserWritesAreEnabled ? "Live data mode" : "Read-only mode"}
-					</strong>
+					<strong>Live data mode</strong>
 					<span>
-						{browserWritesAreEnabled
-							? "Data is loaded from Apps Script. Changes require an authenticated administrator."
-							: "Data is requested from Apps Script. Browser writes remain disabled until deployment, authentication, CORS, and unauthorized-access checks are complete."}
+						Data is loaded through the PeerTrack API proxy. Changes require an
+						authenticated administrator.
 					</span>
 				</div>
 				{(periodsLoading || groupsLoading || resultsLoading) && (
@@ -476,7 +471,7 @@ export default function AdminDashboard({
 							<button
 								aria-label="Create Evaluation Period"
 								className="admin-create-trigger"
-								disabled={!browserWritesAreEnabled || periodsBusy}
+								disabled={periodsBusy}
 								onClick={() => {
 									setFormError("");
 									setCreateDialogOpen(true);
@@ -591,7 +586,6 @@ export default function AdminDashboard({
 																<button
 																	className="text-button admin-action"
 																	onClick={() => requestPeriodToggle(period)}
-																	disabled={!browserWritesAreEnabled}
 																	type="button"
 																>
 																	{period.status === "Open"
@@ -603,7 +597,6 @@ export default function AdminDashboard({
 																<button
 																	aria-label={`Archive ${period.name}`}
 																	className="admin-delete-button"
-																	disabled={!browserWritesAreEnabled}
 																	onClick={() => setPendingDeletePeriod(period)}
 																	type="button"
 																>
@@ -924,7 +917,7 @@ export default function AdminDashboard({
 							</button>
 							<button
 								className="button primary"
-								disabled={!browserWritesAreEnabled || creatingPeriod}
+								disabled={creatingPeriod}
 								type="submit"
 							>
 								{creatingPeriod ? "Creating…" : "Create period"}
@@ -986,7 +979,7 @@ export default function AdminDashboard({
 						</button>
 						<button
 							className="button primary"
-							disabled={!browserWritesAreEnabled || changingPeriodStatus}
+							disabled={changingPeriodStatus}
 							onClick={confirmPeriodToggle}
 							type="button"
 						>
@@ -1044,7 +1037,7 @@ export default function AdminDashboard({
 						</button>
 						<button
 							className="button primary"
-							disabled={!browserWritesAreEnabled || archivingPeriod}
+							disabled={archivingPeriod}
 							onClick={confirmArchivePeriod}
 							type="button"
 						>

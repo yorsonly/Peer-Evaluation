@@ -1,7 +1,5 @@
 const API_URL = "/api/peertrack";
 const SESSION_STORAGE_KEY = "peertrack.accessToken";
-const BROWSER_WRITES_ENABLED =
-	import.meta.env.VITE_PEERTRACK_BROWSER_WRITES_ENABLED === "true";
 let accessToken: string | null =
 	typeof sessionStorage === "undefined"
 		? null
@@ -186,7 +184,6 @@ export async function registerStudent(input: {
 	email: string;
 	studentId: string;
 }): Promise<{ message: string }> {
-	requireBrowserWritesEnabled();
 	return post("auth.register", input);
 }
 
@@ -199,7 +196,6 @@ export async function loginStudent(input: {
 	student: StudentProfile;
 	mustChangePassword?: boolean;
 }> {
-	requireBrowserWritesEnabled();
 	const result = await post<{
 		accessToken: string;
 		expiresAt: string;
@@ -216,7 +212,6 @@ export async function loginStudent(input: {
 export async function changeStudentPassword(input: {
 	newPassword: string;
 }): Promise<StudentProfile> {
-	requireBrowserWritesEnabled();
 	const result = await post<{ student: StudentProfile }>(
 		"auth.changePassword",
 		{
@@ -229,10 +224,6 @@ export async function changeStudentPassword(input: {
 
 export async function logoutStudent(): Promise<void> {
 	if (!accessToken) return;
-	if (!BROWSER_WRITES_ENABLED) {
-		clearSession();
-		return;
-	}
 	try {
 		await post("auth.logout", { accessToken: requireAccessToken() });
 	} finally {
@@ -242,10 +233,6 @@ export async function logoutStudent(): Promise<void> {
 
 export function hasAccessToken(): boolean {
 	return Boolean(accessToken);
-}
-
-export function browserWritesEnabled(): boolean {
-	return BROWSER_WRITES_ENABLED;
 }
 
 export function clearSession(): void {
@@ -268,7 +255,6 @@ export async function createEvaluationPeriod(input: {
 	name: string;
 	categories: CategoryId[];
 }): Promise<EvaluationPeriod> {
-	requireBrowserWritesEnabled();
 	return post("admin.cycles.create", {
 		...input,
 		accessToken: requireAccessToken(),
@@ -279,7 +265,6 @@ export async function setEvaluationPeriodStatus(
 	cycleId: string,
 	status: PeriodStatus,
 ): Promise<{ id: string; status: PeriodStatus }> {
-	requireBrowserWritesEnabled();
 	return post("admin.cycles.setStatus", {
 		cycleId,
 		status,
@@ -329,7 +314,6 @@ export async function saveEvaluationDraft(input: {
 	targetId: string;
 	answers: EvaluationAnswer[];
 }): Promise<EvaluationDraft> {
-	requireBrowserWritesEnabled();
 	return post("evaluations.saveDraft", {
 		...input,
 		accessToken: requireAccessToken(),
@@ -341,7 +325,6 @@ export async function submitEvaluation(input: {
 	targetId: string;
 	answers?: EvaluationAnswer[];
 }): Promise<EvaluationDraft> {
-	requireBrowserWritesEnabled();
 	return post("evaluations.submit", {
 		...input,
 		accessToken: requireAccessToken(),
@@ -364,12 +347,4 @@ function requireAccessToken() {
 		throw new Error("Sign in is required to perform this operation.");
 	}
 	return accessToken;
-}
-
-function requireBrowserWritesEnabled() {
-	if (!BROWSER_WRITES_ENABLED) {
-		throw new Error(
-			"Browser database writes are disabled until Apps Script authentication, deployment, CORS, and unauthorized-access checks are verified.",
-		);
-	}
 }

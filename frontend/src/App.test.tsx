@@ -33,7 +33,6 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("./api/peerTrackApi", () => ({
-	browserWritesEnabled: () => true,
 	changeStudentPassword: api.changeStudentPassword,
 	clearSession: vi.fn(),
 	createEvaluationPeriod: api.createEvaluationPeriod,
