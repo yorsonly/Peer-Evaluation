@@ -14,6 +14,7 @@ import {
 	browserWritesEnabled,
 	type CategoryId,
 	type CycleQuestion,
+	changeStudentPassword,
 	clearSession,
 	type EvaluationAnswer,
 	type EvaluationDraft,
@@ -258,10 +259,17 @@ export default function App() {
 	const [loginError, setLoginError] = useState("");
 	const [passwordShake, setPasswordShake] = useState(false);
 	const [showPassword, setShowPassword] = useState(false);
+	const [mustChangePassword, setMustChangePassword] = useState(false);
+	const [newPassword, setNewPassword] = useState("");
+	const [confirmNewPassword, setConfirmNewPassword] = useState("");
+	const [showNewPassword, setShowNewPassword] = useState(false);
+	const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
+	const [passwordChangeError, setPasswordChangeError] = useState("");
+	const [passwordChangeSubmitting, setPasswordChangeSubmitting] =
+		useState(false);
 	const [registerEmail, setRegisterEmail] = useState("");
-	const [registerPassword, setRegisterPassword] = useState("");
-	const [registerConfirmPassword, setRegisterConfirmPassword] = useState("");
-	const [registerPasswordError, setRegisterPasswordError] = useState("");
+	const [registerStudentId, setRegisterStudentId] = useState("");
+	const [registerError, setRegisterError] = useState("");
 	const [selectedId, setSelectedId] = useState("");
 	const [teammates, setTeammates] = useState<{ id: string; name: string }[]>(
 		[],
@@ -769,13 +777,20 @@ export default function App() {
 				email: loginEmail,
 				password: loginPassword,
 			});
+			setLoginError("");
+			setPasswordShake(false);
+			setLoginPassword("");
+			if (result.mustChangePassword) {
+				setMustChangePassword(true);
+				setPasswordChangeError("");
+				return;
+			}
 			setDashboardLoading(true);
 			setProfile(result.student);
 			setPage("dashboard");
-			setLoginError("");
 			setFormError("");
 			setNotice("");
-			setLoginPassword("");
+			setMustChangePassword(false);
 		} catch (error) {
 			setLoginError(
 				error instanceof Error ? error.message : "Could not sign in.",
@@ -786,24 +801,45 @@ export default function App() {
 
 	async function handleRegister(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (registerPassword !== registerConfirmPassword) {
-			setRegisterPasswordError("Passwords do not match.");
-			return;
-		}
 		try {
 			const result = await registerStudent({
 				email: registerEmail,
-				password: registerPassword,
+				studentId: registerStudentId,
 			});
-			setRegisterPasswordError("");
+			setRegisterError("");
 			setFormError("");
 			setNotice(result.message);
-			setRegisterPassword("");
-			setRegisterConfirmPassword("");
 		} catch (error) {
-			setRegisterPasswordError(
+			setRegisterError(
 				error instanceof Error ? error.message : "Could not register.",
 			);
+		}
+	}
+
+	async function handlePasswordChange(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		if (newPassword !== confirmNewPassword) {
+			setPasswordChangeError("Passwords do not match.");
+			return;
+		}
+		setPasswordChangeSubmitting(true);
+		try {
+			const student = await changeStudentPassword({ newPassword });
+			setProfile(student);
+			setMustChangePassword(false);
+			setPasswordChangeError("");
+			setNewPassword("");
+			setConfirmNewPassword("");
+			setDashboardLoading(true);
+			setPage("dashboard");
+		} catch (error) {
+			setPasswordChangeError(
+				error instanceof Error
+					? error.message
+					: "Could not update your password.",
+			);
+		} finally {
+			setPasswordChangeSubmitting(false);
 		}
 	}
 
@@ -826,6 +862,10 @@ export default function App() {
 		setJustifications({});
 		setPage("dashboard");
 		setAuthMode("login");
+		setMustChangePassword(false);
+		setNewPassword("");
+		setConfirmNewPassword("");
+		setPasswordChangeError("");
 		setNotice("");
 	}
 
@@ -1194,10 +1234,115 @@ export default function App() {
 							}}
 						>
 							<p className="eyebrow">
-								{authMode === "login" ? "Welcome back" : "New student"}
+								{mustChangePassword
+									? "One more step"
+									: authMode === "login"
+										? "Welcome back"
+										: "New student"}
 							</p>
-							<h2>{authMode === "login" ? "Sign in" : "Create account"}</h2>
-							{authMode === "login" ? (
+							<h2>
+								{mustChangePassword
+									? "Set a new password"
+									: authMode === "login"
+										? "Sign in"
+										: "Create account"}
+							</h2>
+							{mustChangePassword ? (
+								<form className="form-stack" onSubmit={handlePasswordChange}>
+									<p className="field-help">
+										Your temporary PIN is for first access only. Choose a new
+										password of at least 8 characters to continue.
+									</p>
+									<label className="field-label">
+										New password
+										<div className="password-field">
+											<input
+												autoComplete="new-password"
+												className="field-control"
+												minLength={8}
+												onChange={(event) => {
+													setNewPassword(event.target.value);
+													setPasswordChangeError("");
+												}}
+												required
+												type={showNewPassword ? "text" : "password"}
+												value={newPassword}
+											/>
+											<button
+												aria-label={
+													showNewPassword
+														? "Hide new password"
+														: "Show new password"
+												}
+												aria-pressed={showNewPassword}
+												className="password-toggle"
+												onClick={() =>
+													setShowNewPassword((visible) => !visible)
+												}
+												type="button"
+											>
+												<PasswordVisibilityIcon visible={showNewPassword} />
+											</button>
+										</div>
+									</label>
+									<label className="field-label">
+										Confirm new password
+										<div className="password-field">
+											<input
+												autoComplete="new-password"
+												className="field-control"
+												onChange={(event) => {
+													setConfirmNewPassword(event.target.value);
+													setPasswordChangeError("");
+												}}
+												required
+												type={showConfirmNewPassword ? "text" : "password"}
+												value={confirmNewPassword}
+											/>
+											<button
+												aria-label={
+													showConfirmNewPassword
+														? "Hide confirm password"
+														: "Show confirm password"
+												}
+												aria-pressed={showConfirmNewPassword}
+												className="password-toggle"
+												onClick={() =>
+													setShowConfirmNewPassword((visible) => !visible)
+												}
+												type="button"
+											>
+												<PasswordVisibilityIcon
+													visible={showConfirmNewPassword}
+												/>
+											</button>
+										</div>
+									</label>
+									{passwordChangeError && (
+										<p className="form-error" role="alert">
+											{passwordChangeError}
+										</p>
+									)}
+									<button
+										className="button primary full-width"
+										disabled={
+											!browserWritesAreEnabled || passwordChangeSubmitting
+										}
+										type="submit"
+									>
+										{passwordChangeSubmitting
+											? "Updating password…"
+											: "Save new password"}
+									</button>
+									<button
+										className="button secondary full-width"
+										onClick={signOut}
+										type="button"
+									>
+										Sign out
+									</button>
+								</form>
+							) : authMode === "login" ? (
 								<form className="form-stack" onSubmit={handleLogin}>
 									<label className="field-label">
 										Email address
@@ -1247,6 +1392,10 @@ export default function App() {
 											</button>
 										</div>
 									</label>
+									<p className="field-help">
+										New accounts can sign in with the temporary PIN sent to
+										their email.
+									</p>
 									{loginError && (
 										<p
 											className="form-error"
@@ -1273,12 +1422,28 @@ export default function App() {
 							) : (
 								<form className="form-stack" onSubmit={handleRegister}>
 									<label className="field-label">
+										Student ID
+										<input
+											autoComplete="off"
+											className="field-control"
+											onChange={(event) => {
+												setRegisterStudentId(event.target.value);
+												setRegisterError("");
+												setNotice("");
+											}}
+											required
+											type="text"
+											value={registerStudentId}
+										/>
+									</label>
+									<label className="field-label">
 										Email address
 										<input
 											autoComplete="email"
 											className="field-control"
 											onChange={(event) => {
 												setRegisterEmail(event.target.value);
+												setRegisterError("");
 												setNotice("");
 											}}
 											required
@@ -1286,83 +1451,9 @@ export default function App() {
 											value={registerEmail}
 										/>
 									</label>
-									<label className="field-label">
-										Password
-										<div className="password-field">
-											<input
-												aria-describedby={
-													registerPasswordError
-														? "register-password-error"
-														: undefined
-												}
-												aria-invalid={Boolean(registerPasswordError)}
-												autoComplete="new-password"
-												className="field-control"
-												minLength={8}
-												onChange={(event) => {
-													setRegisterPassword(event.target.value);
-													setRegisterPasswordError("");
-													setNotice("");
-												}}
-												required
-												type={showPassword ? "text" : "password"}
-												value={registerPassword}
-											/>
-											<button
-												aria-label={
-													showPassword ? "Hide password" : "Show password"
-												}
-												aria-pressed={showPassword}
-												className="password-toggle"
-												onClick={() => setShowPassword((visible) => !visible)}
-												type="button"
-											>
-												<PasswordVisibilityIcon visible={showPassword} />
-											</button>
-										</div>
-										<span className="field-help">At least 8 characters.</span>
-									</label>
-									<label className="field-label">
-										Confirm password
-										<div className="password-field">
-											<input
-												aria-describedby={
-													registerPasswordError
-														? "register-password-error"
-														: undefined
-												}
-												aria-invalid={Boolean(registerPasswordError)}
-												autoComplete="new-password"
-												className="field-control"
-												onChange={(event) => {
-													setRegisterConfirmPassword(event.target.value);
-													setRegisterPasswordError("");
-													setNotice("");
-												}}
-												required
-												type={showPassword ? "text" : "password"}
-												value={registerConfirmPassword}
-											/>
-											<button
-												aria-label={
-													showPassword ? "Hide password" : "Show password"
-												}
-												aria-pressed={showPassword}
-												className="password-toggle"
-												onClick={() => setShowPassword((visible) => !visible)}
-												type="button"
-											>
-												<PasswordVisibilityIcon visible={showPassword} />
-											</button>
-										</div>
-									</label>
-									{registerPasswordError && (
-										<p
-											className="form-error"
-											id="register-password-error"
-											role="alert"
-										>
-											{registerPasswordError}
+									{registerError && (
+										<p className="form-error" role="alert">
+											{registerError}
 										</p>
 									)}
 									{formError && <p className="form-error">{formError}</p>}
@@ -1386,25 +1477,28 @@ export default function App() {
 									)}
 								</form>
 							)}
-							<p className="auth-switch">
-								{authMode === "login"
-									? "New to Peer Evaluation?"
-									: "Already have an account?"}{" "}
-								<button
-									className="text-button"
-									disabled={authTransition !== "idle"}
-									onClick={() => {
-										setLoginError("");
-										setPasswordShake(false);
-										setFormError("");
-										setNotice("");
-										setAuthTransition("exit");
-									}}
-									type="button"
-								>
-									{authMode === "login" ? "Register" : "Sign in"}
-								</button>
-							</p>
+							{!mustChangePassword && (
+								<p className="auth-switch">
+									{authMode === "login"
+										? "New to Peer Evaluation?"
+										: "Already have an account?"}{" "}
+									<button
+										className="text-button"
+										disabled={authTransition !== "idle"}
+										onClick={() => {
+											setLoginError("");
+											setPasswordShake(false);
+											setRegisterError("");
+											setFormError("");
+											setNotice("");
+											setAuthTransition("exit");
+										}}
+										type="button"
+									>
+										{authMode === "login" ? "Register" : "Sign in"}
+									</button>
+								</p>
+							)}
 						</div>
 					</section>
 				</main>

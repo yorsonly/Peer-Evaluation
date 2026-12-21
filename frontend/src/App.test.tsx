@@ -18,6 +18,8 @@ import type {
 
 const api = vi.hoisted(() => ({
 	loginStudent: vi.fn(),
+	registerStudent: vi.fn(),
+	changeStudentPassword: vi.fn(),
 	getStudentEvaluationDashboard: vi.fn(),
 	listCycleQuestions: vi.fn(),
 	getEvaluation: vi.fn(),
@@ -32,6 +34,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock("./api/peerTrackApi", () => ({
 	browserWritesEnabled: () => true,
+	changeStudentPassword: api.changeStudentPassword,
 	clearSession: vi.fn(),
 	createEvaluationPeriod: api.createEvaluationPeriod,
 	getCurrentStudent: vi.fn(),
@@ -44,7 +47,7 @@ vi.mock("./api/peerTrackApi", () => ({
 	listCycleQuestions: api.listCycleQuestions,
 	loginStudent: api.loginStudent,
 	logoutStudent: vi.fn(),
-	registerStudent: vi.fn(),
+	registerStudent: api.registerStudent,
 	saveEvaluationDraft: api.saveEvaluationDraft,
 	setEvaluationPeriodStatus: api.setEvaluationPeriodStatus,
 	submitEvaluation: api.submitEvaluation,
@@ -107,6 +110,18 @@ beforeEach(() => {
 			teamCode: "TEAM-1",
 			role: "STUDENT",
 		},
+	});
+	api.registerStudent.mockResolvedValue({
+		message: "Check your CIT-U email for your Peer Evaluation PIN.",
+	});
+	api.changeStudentPassword.mockResolvedValue({
+		studentId: "student-1",
+		name: "Maya Chen",
+		email: "maya@cit.edu",
+		subject: "Capstone 1",
+		section: "A",
+		teamCode: "TEAM-1",
+		role: "STUDENT",
 	});
 	api.getStudentEvaluationDashboard.mockResolvedValue({
 		cycle: {
@@ -192,6 +207,76 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 	vi.clearAllMocks();
+});
+
+it("requires a new password after the temporary PIN is used", async () => {
+	api.loginStudent.mockResolvedValueOnce({
+		accessToken: "token",
+		expiresAt: "2030-01-01T00:00:00Z",
+		student: {
+			studentId: "student-1",
+			name: "Maya Chen",
+			email: "maya@cit.edu",
+			subject: "Capstone 1",
+			section: "A",
+			teamCode: "TEAM-1",
+			role: "STUDENT",
+		},
+		mustChangePassword: true,
+	});
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter>
+			<App />
+		</MemoryRouter>,
+	);
+
+	await user.type(screen.getByLabelText("Email address"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Password"), "12345678");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+	expect(
+		await screen.findByRole("heading", { name: "Set a new password" }),
+	).toBeInTheDocument();
+
+	await user.click(screen.getByRole("button", { name: "Show new password" }));
+	expect(screen.getByLabelText("New password")).toHaveAttribute("type", "text");
+	expect(screen.getByLabelText("Confirm new password")).toHaveAttribute(
+		"type",
+		"password",
+	);
+	await user.click(
+		screen.getByRole("button", { name: "Show confirm password" }),
+	);
+	expect(screen.getByLabelText("Confirm new password")).toHaveAttribute(
+		"type",
+		"text",
+	);
+	await user.click(screen.getByRole("button", { name: "Hide new password" }));
+	expect(screen.getByLabelText("New password")).toHaveAttribute(
+		"type",
+		"password",
+	);
+	expect(screen.getByLabelText("Confirm new password")).toHaveAttribute(
+		"type",
+		"text",
+	);
+	await user.click(
+		screen.getByRole("button", { name: "Hide confirm password" }),
+	);
+
+	await user.type(screen.getByLabelText("New password"), "a-better-password");
+	await user.type(
+		screen.getByLabelText("Confirm new password"),
+		"a-better-password",
+	);
+	await user.click(screen.getByRole("button", { name: "Save new password" }));
+
+	expect(api.changeStudentPassword).toHaveBeenCalledWith({
+		newPassword: "a-better-password",
+	});
+	expect(
+		await screen.findByRole("button", { name: /Alex Santos/ }),
+	).toBeInTheDocument();
 });
 
 it("loads teammate and cycle questions from the API and saves a draft", async () => {

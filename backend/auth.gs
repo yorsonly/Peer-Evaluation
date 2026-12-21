@@ -1,6 +1,6 @@
 const PEERTRACK_PASSWORD_ITERATIONS_ = 600000;
 const PEERTRACK_SESSION_HOURS_ = 8;
-const PEERTRACK_VERIFICATION_MINUTES_ = 30;
+const PEERTRACK_TEMPORARY_PIN_MINUTES_ = 30;
 const PEERTRACK_SHA256_INITIAL_ = [
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
@@ -27,7 +27,7 @@ const PEERTRACK_SHA256_CONSTANTS_ = [
 function registerStudent_(request) {
   requireAuthenticationEnabled_();
   const email = normalizeEmail_(request.email);
-  const password = String(request.password || "");
+  const studentId = String(request.studentId || "").trim();
   const domain = String(
     PropertiesService.getScriptProperties().getProperty("CITU_EMAIL_DOMAIN") || ""
   ).trim().toLowerCase();
@@ -35,114 +35,171 @@ function registerStudent_(request) {
   if (!domain) {
     throw apiException_("CONFIGURATION", "CITU_EMAIL_DOMAIN is not configured.");
   }
-  if (!email.endsWith("@" + domain)) {
+  if (!email || !email.endsWith("@" + domain)) {
     throw apiException_("VALIDATION", "Use your official CIT-U email address.");
   }
-  validatePassword_(password);
+  if (!studentId) {
+    throw apiException_("VALIDATION", "Your Student ID is required.");
+  }
 
   const cache = CacheService.getScriptCache();
-  const registrationKey = "register:" + digestToken_(email);
+  const registrationKey = "register:" + digestToken_(studentId.toUpperCase());
   const registrationAttempts = Number(cache.get(registrationKey) || 0);
   if (registrationAttempts >= 4) {
     throw apiException_("RATE_LIMITED", "Too many registration attempts. Try again later.");
   }
   cache.put(registrationKey, String(registrationAttempts + 1), 3600);
 
-  const rosterStudent = findRecord_("Students", "EMAIL", email, true);
-  if (!rosterStudent || !rosterStudent["STUDENT ID"] ||
-      String(rosterStudent["ACCOUNT STATUS"]).toUpperCase() === "ACTIVE") {
-    return {
-      success: true,
-      data: { message: "If eligible, check your CIT-U email for a verification link." }
-    };
+  const rosterStudent = findRecord_("Students", "STUDENT ID", studentId, true);
+  if (!rosterStudent) {
+    throw apiException_(
+      "STUDENT_NOT_FOUND",
+      "Account doesn't exist. If eligible, please contact the WIL NAS."
+    );
   }
   const previousVerification = asDate_(rosterStudent["VERIFY SENT AT"]);
   if (previousVerification && Date.now() - previousVerification.getTime() < 60000) {
-    throw apiException_("RATE_LIMITED", "Wait before requesting another verification email.");
+    throw apiException_("RATE_LIMITED", "Wait before requesting another PIN.");
   }
 
-  const passwordHash = hashPassword_(password);
-  const token = randomToken_();
+  const pin = randomPin_();
+  const passwordHash = hashPassword_(pin);
   const registration = withScriptLock_(function() {
-    const student = findRecord_("Students", "EMAIL", email, true);
-    if (!student || !student["STUDENT ID"]) return null;
+    const student = findRecord_("Students", "STUDENT ID", studentId, true);
+    if (!student) {
+      throw apiException_(
+        "STUDENT_NOT_FOUND",
+        "Account doesn't exist. If eligible, please contact the WIL NAS."
+      );
+    }
     const status = String(student["ACCOUNT STATUS"] || "").toUpperCase();
-    if (status === "ACTIVE") {
-      return null;
+    const passwordChangeRequired =
+      student["PASSWORD CHANGE REQUIRED"] === true ||
+      String(student["PASSWORD CHANGE REQUIRED"]).toLowerCase() === "true";
+    if (status === "ACTIVE" && student["PASSWORD HASH"] && !passwordChangeRequired) {
+      throw apiException_(
+        "ALREADY_REGISTERED",
+        "This account already exists. Sign in or contact the WIL NAS to update your email."
+      );
+    }
+    const emailOwner = findRecord_("Students", "EMAIL", email, true);
+    if (emailOwner &&
+        String(emailOwner["STUDENT ID"]).trim().toLowerCase() !== studentId.toLowerCase()) {
+      throw apiException_(
+        "EMAIL_IN_USE",
+        "This email address is already associated with another student."
+      );
     }
     const lastSent = asDate_(student["VERIFY SENT AT"]);
     if (lastSent && Date.now() - lastSent.getTime() < 60000) {
-      throw apiException_("RATE_LIMITED", "Wait before requesting another verification email.");
+      throw apiException_("RATE_LIMITED", "Wait before requesting another PIN.");
     }
 
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + PEERTRACK_VERIFICATION_MINUTES_ * 60000);
+    const expiresAt = new Date(now.getTime() + PEERTRACK_TEMPORARY_PIN_MINUTES_ * 60000);
     updateRecord_("Students", student._rowNumber, {
+      EMAIL: email,
       "PASSWORD HASH": passwordHash,
-      "ACCOUNT STATUS": "PENDING",
+      "ACCOUNT STATUS": "ACTIVE",
       ROLE: student.ROLE || "STUDENT",
-      "VERIFY TOKEN HASH": digestToken_(token),
-      "VERIFY EXPIRES AT": expiresAt,
+      "EMAIL VERIFIED AT": student["EMAIL VERIFIED AT"] || now,
+      "PASSWORD CHANGE REQUIRED": true,
+      "TEMPORARY PIN EXPIRES AT": expiresAt,
+      "VERIFY TOKEN HASH": "",
+      "VERIFY EXPIRES AT": "",
       "VERIFY SENT AT": now,
       "CREATED AT": student["CREATED AT"] || now,
       "UPDATED AT": now
     });
 
-    return { email: email, token: token };
+    return { email: email, name: String(student.NAME || ""), pin: pin };
   });
-  if (!registration) {
-    return {
-      success: true,
-      data: { message: "If eligible, check your CIT-U email for a verification link." }
-    };
-  }
-  const appUrl = ScriptApp.getService().getUrl();
-  if (!appUrl) {
-    throw apiException_("CONFIGURATION", "Deploy the Apps Script web app before registration.");
-  }
-  sendVerificationEmail_(registration.email, appUrl, registration.token);
+  sendTemporaryPinEmail_(registration.email, registration.name, registration.pin);
   return {
     success: true,
-    data: { message: "Check your CIT-U email for a verification link." }
+    data: { message: "Check your CIT-U email for your Peer Evaluation PIN." }
   };
 }
 
-function sendVerificationEmail_(recipient, appUrl, token) {
-  const verificationUrl =
-    appUrl + "?action=auth.verify&token=" + encodeURIComponent(token);
+function sendTemporaryPinEmail_(recipient, studentName, pin) {
+  const nameParts = String(studentName || "").trim().split(/\s+/).filter(Boolean);
+  const firstName = nameParts.shift() || "Student";
+  const lastName = nameParts.join(" ");
+  const greetingName = [firstName, lastName].filter(Boolean).join(" ");
+  const escapedName = escapeHtml_(greetingName);
+  const escapedPin = escapeHtml_(pin);
+  const plainText = [
+    "Peer Evaluation",
+    "CEBU INSTITUTE OF TECHNOLOGY - UNIVERSITY",
+    "",
+    "Hello " + greetingName + ",",
+    "",
+    "Thank you for registering for Peer Evaluation! Your account has been created successfully.",
+    "",
+    "To get started, use the PIN provided below to access your account. For your security, please change your password once you have logged in.",
+    "",
+    "Your PIN: " + pin,
+    "This temporary PIN expires in 30 minutes.",
+    "",
+    "This is an automated security email. If you did not register for a Peer Evaluation account, please ignore this email.",
+    "",
+    "© 2027 Peer Evaluation CIT-U. All Rights Reserved."
+  ].join("\n");
+  const htmlBody = '<div style="margin:0;padding:32px 12px;background:#f4f3ef;font-family:Arial,sans-serif;color:#20242a;">' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e5e2d9;">' +
+    '<tr><td style="padding:28px 32px 22px;background:#f4cf4b;">' +
+    '<div style="font-size:12px;font-weight:700;letter-spacing:2px;">Peer Evaluation</div>' +
+    '<div style="margin-top:8px;font-size:13px;font-weight:600;">CEBU INSTITUTE OF TECHNOLOGY - UNIVERSITY</div>' +
+    '</td></tr><tr><td style="padding:32px;">' +
+    '<h1 style="margin:0 0 20px;font-size:22px;line-height:1.35;">Hello ' + escapedName + ',</h1>' +
+    '<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Thank you for registering for Peer Evaluation! Your account has been created successfully.</p>' +
+    '<p style="margin:0 0 22px;font-size:15px;line-height:1.6;">To get started, use the PIN below to access your account. For your security, please change your password once you have logged in.</p>' +
+    '<div style="padding:18px 20px;background:#faf8f0;border-left:4px solid #f4cf4b;">' +
+    '<div style="font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#555;">Your PIN</div>' +
+    '<div style="margin-top:8px;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:6px;color:#20242a;">' + escapedPin + '</div>' +
+    '<div style="margin-top:10px;font-size:12px;color:#666;">This temporary PIN expires in 30 minutes.</div>' +
+    '</div><p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#555;">This is an automated security email. If you did not register for a Peer Evaluation account, please ignore this email.</p>' +
+    '</td></tr><tr><td style="padding:18px 32px;border-top:1px solid #e5e2d9;font-size:11px;line-height:1.5;color:#777;">© 2027 Peer Evaluation CIT-U. All Rights Reserved.</td></tr>' +
+    '</table></div>';
   const maskedRecipient = maskEmailAddress_(recipient);
   Logger.log(JSON.stringify({
-    event: "verification_email_submission_started",
+    event: "temporary_pin_email_submission_started",
     service: "MailApp",
     recipient: maskedRecipient
   }));
   try {
     MailApp.sendEmail({
       to: recipient,
-      subject: "Verify your PeerTrack account",
-      body: "Verify your PeerTrack account: " + verificationUrl,
-      htmlBody: '<p>Verify your PeerTrack account:</p><p><a href="' +
-        verificationUrl +
-        '">Verify email</a></p><p>This link expires in 30 minutes.</p>'
+      subject: "Your Peer Evaluation account PIN",
+      body: plainText,
+      htmlBody: htmlBody
     });
   } catch (error) {
     Logger.log(JSON.stringify({
-      event: "verification_email_submission_failed",
+      event: "temporary_pin_email_submission_failed",
       service: "MailApp",
       recipient: maskedRecipient,
       error: safeEmailServiceError_(error)
     }));
     throw apiException_(
       "EMAIL_SEND_FAILED",
-      "Registration is pending, but Apps Script could not submit the verification email. Check the Apps Script execution log."
+      "Your account setup could not submit the PIN email. Wait one minute and request another PIN."
     );
   }
   Logger.log(JSON.stringify({
-    event: "verification_email_submission_accepted",
+    event: "temporary_pin_email_submission_accepted",
     service: "MailApp",
     recipient: maskedRecipient,
     deliveryConfirmed: false
   }));
+}
+
+function randomPin_() {
+  let digits = "";
+  while (digits.length < 8) {
+    digits += Utilities.getUuid().replace(/\D/g, "");
+  }
+  return digits.slice(0, 8);
 }
 
 function testPeerTrackEmailService() {
@@ -271,6 +328,19 @@ function loginStudent_(request) {
     cache.put(attemptKey, String(attempts + 1), 900);
     throw apiException_("UNAUTHORIZED", "Email or password is incorrect.");
   }
+  const mustChangePassword =
+    student["PASSWORD CHANGE REQUIRED"] === true ||
+    String(student["PASSWORD CHANGE REQUIRED"]).toLowerCase() === "true";
+  if (mustChangePassword) {
+    const pinExpiresAt = asDate_(student["TEMPORARY PIN EXPIRES AT"]);
+    if (!pinExpiresAt || pinExpiresAt.getTime() <= Date.now()) {
+      cache.put(attemptKey, String(attempts + 1), 900);
+      throw apiException_(
+        "PIN_EXPIRED",
+        "Your temporary PIN has expired. Register again with your email and Student ID to request a new one."
+      );
+    }
+  }
   cache.remove(attemptKey);
 
   const token = randomToken_();
@@ -288,9 +358,69 @@ function loginStudent_(request) {
     data: {
       accessToken: token,
       expiresAt: expiresAt.toISOString(),
-      student: publicStudent_(student)
+      student: publicStudent_(student),
+      mustChangePassword: mustChangePassword
     }
   };
+}
+
+function changeStudentPassword_(request) {
+  requireAuthenticationEnabled_();
+  const session = findActiveSession_(request.accessToken);
+  const newPassword = String(request.newPassword || "");
+  validatePassword_(newPassword);
+  const student = findRecord_("Students", "STUDENT ID", session["STUDENT ID"], true);
+  if (!student ||
+      String(student["ACCOUNT STATUS"]).toUpperCase() !== "ACTIVE" ||
+      !student["EMAIL VERIFIED AT"]) {
+    throw apiException_("UNAUTHORIZED", "The session is no longer valid.");
+  }
+  const mustChangePassword =
+    student["PASSWORD CHANGE REQUIRED"] === true ||
+    String(student["PASSWORD CHANGE REQUIRED"]).toLowerCase() === "true";
+  if (!mustChangePassword) {
+    throw apiException_("INVALID_REQUEST", "No initial password change is required.");
+  }
+  const currentPasswordHash = String(student["PASSWORD HASH"] || "");
+  if (verifyPassword_(newPassword, currentPasswordHash)) {
+    throw apiException_(
+      "VALIDATION",
+      "Choose a password different from your temporary PIN."
+    );
+  }
+  const passwordHash = hashPassword_(newPassword);
+  return withScriptLock_(function() {
+    const currentStudent = findRecord_(
+      "Students",
+      "STUDENT ID",
+      session["STUDENT ID"],
+      true
+    );
+    if (!currentStudent ||
+        String(currentStudent["ACCOUNT STATUS"]).toUpperCase() !== "ACTIVE" ||
+        !currentStudent["EMAIL VERIFIED AT"]) {
+      throw apiException_("UNAUTHORIZED", "The session is no longer valid.");
+    }
+    const stillRequiresPasswordChange =
+      currentStudent["PASSWORD CHANGE REQUIRED"] === true ||
+      String(currentStudent["PASSWORD CHANGE REQUIRED"]).toLowerCase() === "true";
+    if (!stillRequiresPasswordChange) {
+      throw apiException_("INVALID_REQUEST", "No initial password change is required.");
+    }
+    if (String(currentStudent["PASSWORD HASH"] || "") !== currentPasswordHash) {
+      throw apiException_(
+        "INVALID_REQUEST",
+        "Your temporary PIN was replaced. Sign in with the latest PIN."
+      );
+    }
+    updateRecord_("Students", currentStudent._rowNumber, {
+      "PASSWORD HASH": passwordHash,
+      "PASSWORD CHANGE REQUIRED": false,
+      "TEMPORARY PIN EXPIRES AT": "",
+      "UPDATED AT": new Date()
+    });
+    return { success: true, data: { student: publicStudent_(currentStudent) } };
+  });
 }
 
 function logoutStudent_(accessToken) {
@@ -306,6 +436,13 @@ function getSessionStudent_(accessToken) {
       String(student["ACCOUNT STATUS"]).toUpperCase() !== "ACTIVE" ||
       !student["EMAIL VERIFIED AT"]) {
     throw apiException_("UNAUTHORIZED", "The session is no longer valid.");
+  }
+  if (student["PASSWORD CHANGE REQUIRED"] === true ||
+      String(student["PASSWORD CHANGE REQUIRED"]).toLowerCase() === "true") {
+    throw apiException_(
+      "PASSWORD_CHANGE_REQUIRED",
+      "Change your temporary PIN to a new password before continuing."
+    );
   }
   return publicStudent_(student);
 }
@@ -586,6 +723,15 @@ function constantTimeBytesEqual_(left, right) {
 
 function randomToken_() {
   return Utilities.getUuid() + Utilities.getUuid();
+}
+
+function escapeHtml_(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function digestToken_(token) {

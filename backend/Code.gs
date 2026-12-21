@@ -38,9 +38,9 @@ function doGet(event) {
   const action = event && event.parameter ? event.parameter.action : "";
   if (action === "auth.verify") {
     try {
-      return jsonOutput_(verifyEmail_(event.parameter.token || ""));
+      return verificationResultPage_(verifyEmail_(event.parameter.token || ""));
     } catch (error) {
-      return jsonOutput_(apiError_(error));
+      return verificationResultPage_(apiError_(error));
     }
   }
   if (action === "health") {
@@ -83,6 +83,8 @@ function dispatchApi_(request) {
       return registerStudent_(request);
     case "auth.login":
       return loginStudent_(request);
+    case "auth.changePassword":
+      return changeStudentPassword_(request);
     case "auth.logout":
       return logoutStudent_(request.accessToken);
     case "auth.me":
@@ -1368,4 +1370,26 @@ function jsonOutput_(data) {
   return ContentService
     .createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function verificationResultPage_(result) {
+  const success = Boolean(result && result.success);
+  const title = success ? "Email verified" : "Verification link unavailable";
+  const message = success
+    ? result.data.message
+    : result && result.error && result.error.message
+      ? result.error.message
+      : "The verification link could not be validated.";
+  const color = success ? "#247a4a" : "#a34235";
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + escapeHtml_(title) + ' | Peer Evaluation</title>' +
+    '<style> *{box-sizing:border-box} body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#f4f3ef;color:#20242a;font-family:Arial,sans-serif}.card{width:min(100%,520px);overflow:hidden;background:#fff;border:1px solid #e5e2d9;box-shadow:0 18px 50px #20242a14}.brand{padding:24px 30px;background:#f4cf4b}.brand strong{display:block;font-size:18px;letter-spacing:.04em}.brand span{display:block;margin-top:6px;font-size:11px;font-weight:700;letter-spacing:.08em}.content{padding:36px 30px}.mark{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;background:' + color + '18;color:' + color + ';font-size:22px;font-weight:700}.content h1{margin:20px 0 10px;font-size:25px}.content p{margin:0;color:#62666b;font-size:15px;line-height:1.7}.footer{padding:16px 30px;border-top:1px solid #e5e2d9;color:#777;font-size:12px}</style>' +
+    '</head><body><main class="card"><header class="brand"><strong>Peer Evaluation</strong><span>CEBU INSTITUTE OF TECHNOLOGY - UNIVERSITY</span></header>' +
+    '<section class="content"><div class="mark" aria-hidden="true">' + (success ? "&#10003;" : "!") + '</div>' +
+    '<h1>' + escapeHtml_(title) + '</h1><p>' + escapeHtml_(message) + '</p></section>' +
+    '<footer class="footer">Peer Evaluation · CIT-U</footer></main></body></html>';
+  return HtmlService.createHtmlOutput(html)
+    .setTitle(title)
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
 }

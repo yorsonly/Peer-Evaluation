@@ -86,6 +86,20 @@ function createHarness(initialTabs = {}) {
 		Utilities: {
 			getUuid: () => `uuid-${++uuid}`,
 		},
+		HtmlService: {
+			createHtmlOutput(html) {
+				return {
+					html,
+					addMetaTag() {
+						return this;
+					},
+					setTitle(title) {
+						this.title = title;
+						return this;
+					},
+				};
+			},
+		},
 		CacheService: {
 			getScriptCache: () => ({
 				get() {
@@ -244,15 +258,155 @@ function seedRoster(sheet, groupCode = "TEAM-1") {
 		"VERIFY TOKEN HASH",
 		"VERIFY EXPIRES AT",
 		"VERIFY SENT AT",
+		"PASSWORD CHANGE REQUIRED",
+		"TEMPORARY PIN EXPIRES AT",
 		"CREATED AT",
 		"UPDATED AT",
 	];
 	writeRows(sheet, headers, [
-		["Evaluator", "S1", "Capstone 1", "A", groupCode, "s1@cit.edu", "", "ACTIVE", "STUDENT", new Date(), "", "", "", new Date(), new Date()],
-		["Target", "S2", "Capstone 1", "A", groupCode, "s2@cit.edu", "", "ACTIVE", "STUDENT", new Date(), "", "", "", new Date(), new Date()],
-		["Third", "S3", "Capstone 1", "A", "OTHER-TEAM", "s3@cit.edu", "", "ACTIVE", "STUDENT", new Date(), "", "", "", new Date(), new Date()],
+		["Evaluator", "S1", "Capstone 1", "A", groupCode, "s1@cit.edu", "", "ACTIVE", "STUDENT", new Date(), "", "", "", "", "", new Date(), new Date()],
+		["Target", "S2", "Capstone 1", "A", groupCode, "s2@cit.edu", "", "ACTIVE", "STUDENT", new Date(), "", "", "", "", "", new Date(), new Date()],
+		["Third", "S3", "Capstone 1", "A", "OTHER-TEAM", "s3@cit.edu", "", "ACTIVE", "STUDENT", new Date(), "", "", "", "", "", new Date(), new Date()],
 	]);
 }
+
+test("registration checks email and Student ID, emails a temporary PIN, and requires a new password", () => {
+	const harness = createHarness();
+	createCanonicalSheets(harness);
+	seedRoster(harness.spreadsheet.getSheetByName("Students"));
+	harness.properties.AUTH_ENABLED = "true";
+	harness.properties.CITU_EMAIL_DOMAIN = "cit.edu";
+	harness.context.digestToken_ = (value) => `digest:${value}`;
+	harness.context.hashPassword_ = (value) => `hash:${value}`;
+	harness.context.randomPin_ = () => "12345678";
+	const seededStudent = harness.context.findRecord_("Students", "STUDENT ID", "S1", true);
+	harness.context.updateRecord_("Students", seededStudent._rowNumber, {
+		NAME: "Maya Chen",
+	});
+
+	assert.throws(
+		() =>
+			harness.context.registerStudent_({
+				email: "s2@cit.edu",
+				studentId: "S1",
+			}),
+		(error) => error.apiCode === "EMAIL_IN_USE",
+	);
+
+	const result = harness.context.registerStudent_({
+		email: "maya@cit.edu",
+		studentId: "S1",
+	});
+
+	assert.equal(result.success, true);
+	assert.match(result.data.message, /PIN/);
+	assert.equal(harness.emailCalls.length, 1);
+	assert.equal(harness.emailCalls[0].to, "maya@cit.edu");
+	assert.equal(harness.emailCalls[0].subject, "Your Peer Evaluation account PIN");
+	assert.match(harness.emailCalls[0].body, /Hello Maya Chen,/);
+	assert.match(harness.emailCalls[0].body, /Your PIN: 12345678/);
+	assert.match(harness.emailCalls[0].body, /expires in 30 minutes/);
+	assert.match(harness.emailCalls[0].htmlBody, /Your PIN/);
+	assert.match(harness.emailCalls[0].htmlBody, /12345678/);
+	assert.doesNotMatch(harness.emailCalls[0].body, /https?:\/\/|token=/);
+
+	const student = harness.context.findRecord_("Students", "STUDENT ID", "S1", true);
+	assert.equal(student.EMAIL, "maya@cit.edu");
+	assert.equal(student["PASSWORD HASH"], "hash:12345678");
+	assert.equal(student["PASSWORD CHANGE REQUIRED"], true);
+	assert.ok(
+		new Date(student["TEMPORARY PIN EXPIRES AT"]).getTime() > Date.now(),
+	);
+	assert.ok(student["EMAIL VERIFIED AT"]);
+
+	assert.throws(
+		() =>
+			harness.context.registerStudent_({
+				email: "unknown@cit.edu",
+				studentId: "UNKNOWN",
+			}),
+		(error) => error.apiCode === "STUDENT_NOT_FOUND" &&
+			/Account doesn't exist\. If eligible, please contact the WIL NAS\./.test(error.message),
+	);
+	assert.equal(harness.emailCalls.length, 1);
+});
+
+test("temporary PIN login expires and restricts the session until a different password is set", () => {
+	const harness = createHarness();
+	createCanonicalSheets(harness);
+	seedRoster(harness.spreadsheet.getSheetByName("Students"));
+	harness.properties.AUTH_ENABLED = "true";
+	harness.context.digestToken_ = (value) => `digest:${value}`;
+	harness.context.hashPassword_ = (value) => `hash:${value}`;
+	harness.context.verifyPassword_ = (password, hash) => hash === `hash:${password}`;
+	harness.context.randomToken_ = () => "a".repeat(64);
+
+	const student = harness.context.findRecord_("Students", "STUDENT ID", "S1", true);
+	harness.context.updateRecord_("Students", student._rowNumber, {
+		"PASSWORD HASH": "hash:12345678",
+		"PASSWORD CHANGE REQUIRED": true,
+		"TEMPORARY PIN EXPIRES AT": new Date(Date.now() - 1000),
+	});
+
+	assert.throws(
+		() =>
+			harness.context.loginStudent_({
+				email: "s1@cit.edu",
+				password: "12345678",
+			}),
+		(error) => error.apiCode === "PIN_EXPIRED",
+	);
+
+	harness.context.updateRecord_("Students", student._rowNumber, {
+		"TEMPORARY PIN EXPIRES AT": new Date(Date.now() + 30 * 60 * 1000),
+	});
+	const login = harness.context.loginStudent_({
+		email: "s1@cit.edu",
+		password: "12345678",
+	});
+	assert.equal(login.data.mustChangePassword, true);
+	assert.throws(
+		() => harness.context.getSessionStudent_(login.data.accessToken),
+		(error) => error.apiCode === "PASSWORD_CHANGE_REQUIRED",
+	);
+	assert.throws(
+		() =>
+			harness.context.changeStudentPassword_({
+				accessToken: login.data.accessToken,
+				newPassword: "12345678",
+			}),
+		/Choose a password different from your temporary PIN/,
+	);
+
+	const changed = harness.context.changeStudentPassword_({
+		accessToken: login.data.accessToken,
+		newPassword: "a-better-password",
+	});
+	assert.equal(changed.success, true);
+	assert.equal(
+		harness.context.findRecord_("Students", "STUDENT ID", "S1", true)[
+			"PASSWORD CHANGE REQUIRED"
+		],
+		false,
+	);
+	assert.equal(
+		harness.context.getSessionStudent_(login.data.accessToken).studentId,
+		"S1",
+	);
+});
+
+test("verification links render a branded HTML response instead of raw JSON", () => {
+	const harness = createHarness();
+	harness.properties.AUTH_ENABLED = "true";
+	const output = harness.context.doGet({
+		parameter: { action: "auth.verify", token: "" },
+	});
+
+	assert.equal(output.title, "Verification link unavailable");
+	assert.match(output.html, /Peer Evaluation/);
+	assert.match(output.html, /A verification token is required/);
+	assert.doesNotMatch(output.html, /"success":false/);
+});
 
 test("canonical names are used and compact legacy tabs are reported, never read", () => {
 	const harness = createHarness({

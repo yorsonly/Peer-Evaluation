@@ -194,7 +194,7 @@ export async function checkBackendConnection(): Promise<HealthResponse> {
 
 export async function registerStudent(input: {
 	email: string;
-	password: string;
+	studentId: string;
 }): Promise<{ message: string }> {
 	requireBrowserWritesEnabled();
 	return post("auth.register", input);
@@ -207,18 +207,34 @@ export async function loginStudent(input: {
 	accessToken: string;
 	expiresAt: string;
 	student: StudentProfile;
+	mustChangePassword?: boolean;
 }> {
 	requireBrowserWritesEnabled();
 	const result = await post<{
 		accessToken: string;
 		expiresAt: string;
 		student: StudentProfile;
+		mustChangePassword?: boolean;
 	}>("auth.login", input);
 	accessToken = result.accessToken;
 	if (typeof sessionStorage !== "undefined") {
 		sessionStorage.setItem(SESSION_STORAGE_KEY, accessToken);
 	}
 	return result;
+}
+
+export async function changeStudentPassword(input: {
+	newPassword: string;
+}): Promise<StudentProfile> {
+	requireBrowserWritesEnabled();
+	const result = await post<{ student: StudentProfile }>(
+		"auth.changePassword",
+		{
+			...input,
+			accessToken: requireAccessToken(),
+		},
+	);
+	return result.student;
 }
 
 export async function logoutStudent(): Promise<void> {

@@ -39,7 +39,7 @@ The app runs at `http://localhost:5173`; the admin preview is at
 Set `VITE_PEERTRACK_API_URL` in `frontend/.env.local` to the Apps Script web app URL.
 Keep `VITE_PEERTRACK_BROWSER_WRITES_ENABLED` unset while authentication, deployment,
 CORS, and unauthorized-access behavior are unverified.
-Do not put credentials, verification tokens, or student data in frontend environment
+Do not put credentials, PINs, verification tokens, or student data in frontend environment
 variables.
 
 ## Sheets schema and setup
@@ -59,7 +59,8 @@ reports have been reviewed.
 The schema additions are:
 
 - **Students:** `PASSWORD HASH`, `ACCOUNT STATUS`, `ROLE`, `EMAIL VERIFIED AT`,
-  verification-token hash/expiry/send timestamps, and created/updated timestamps.
+  verification-token hash/expiry/send timestamps, `PASSWORD CHANGE REQUIRED`,
+  `TEMPORARY PIN EXPIRES AT`, and created/updated timestamps.
 - **Groups:** `SUBJECT`.
 - **Question Bank:** `POSITION`, `ACTIVE`.
 - **Evaluation Cycles:** `OPEN AT`, `CLOSES AT`, `CREATED BY`, `UPDATED BY`, timestamps.
@@ -97,8 +98,12 @@ Properties before testing. Keep `AUTH_ENABLED` unset in production. In the isola
 project, set it to `true` only after the hasher, deployment, and browser transport checks
 pass and test roster rows are prepared.
 
-Registration calls `MailApp.sendEmail()` once after it writes the pending registration
-fields. `VERIFY SENT AT` is currently recorded before the email call, so it records the
+Registration looks up the Student ID in the Students roster, updates that unclaimed
+roster row with the submitted email, then emails an eight-digit temporary PIN. A submitted
+email already assigned to another student is rejected; completed accounts cannot change
+their email through registration. The PIN is stored as a password hash, expires after
+30 minutes, and requires a password change before any other authenticated API operation.
+The email submission timestamp is recorded before sending, so it records the
 attempt/cooldown time; it does not prove that MailApp accepted or delivered the message.
 The registration response is successful only when `MailApp.sendEmail()` returns normally
 on the eligible registration path. That return confirms service acceptance, not delivery
@@ -106,8 +111,8 @@ to the inbox. `doPost()` catches exceptions and returns JSON, so an Apps Script 
 can show **Completed** even when its JSON response is an error.
 
 Registration email diagnostics log the MailApp submission start, acceptance, or failure.
-Logs mask the recipient and never include passwords, verification tokens, or verification
-URLs. To send a separate single diagnostic message, set `EMAIL_DIAGNOSTIC_RECIPIENT` to
+Logs mask the recipient and never include passwords, temporary PINs, verification tokens,
+or verification URLs. To send a separate single diagnostic message, set `EMAIL_DIAGNOSTIC_RECIPIENT` to
 the designated test inbox in the backup project's Script Properties, then run
 `testPeerTrackEmailService()` once from that project's Apps Script editor. It requires the
 same test-only `APP_ENV`, spreadsheet-ID, and confirmation properties as the editor test;
@@ -126,7 +131,7 @@ Successful responses use `{ "success": true, "data": ... }`; errors use
 `{ "success": false, "error": { "code": "...", "message": "..." } }`.
 
 - `GET ?action=health`
-- `POST auth.register`, `auth.login`, `auth.logout`, `auth.me`
+- `POST auth.register`, `auth.login`, `auth.changePassword`, `auth.logout`, `auth.me`
 - `GET ?action=auth.verify&token=...`
 - `POST admin.cycles.list`, `admin.cycles.create`, `admin.cycles.setStatus`
 - `POST student.groups.list`, `student.profile`
@@ -143,7 +148,9 @@ submitted immutability. Once every peer has completed a category, submissions ar
 blocked if all peers have the same unrounded average for that category; the evaluator is
 excluded, and earlier peer submissions remain allowed while the group is incomplete. The
 frontend warns live within affected categories using saved peer ratings and current edits.
-Keep `AUTH_ENABLED` unset until the hasher, email flow, and deployment access checks pass.
+The legacy `auth.verify` route remains for older verification links and displays a styled
+result page; new registrations use the emailed temporary PIN instead. Keep `AUTH_ENABLED`
+unset until the hasher, email flow, and deployment access checks pass.
 
 The `CycleQuestions` migration appends `CYCLE QUESTION ID` if absent, assigns IDs only
 where missing, and preserves existing values and row order. It repairs a blank Ratings
@@ -181,7 +188,7 @@ cleanup. The round-trip has not been run from this repository environment.
 
 ## Before production
 
-Confirm the official CIT-U email domain, verification-email delivery, admin provisioning,
+Confirm the official CIT-U email domain, temporary-PIN email delivery, admin provisioning,
 and final-rating formula. The source of self-ratings is unresolved: peer evaluations
 reject self-ratings, so the result API currently returns `selfRating: null` rather than
 inventing a separate self-assessment flow. Permitted profile/group update fields are
