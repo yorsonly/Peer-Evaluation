@@ -331,6 +331,47 @@ test("registration checks email and Student ID, emails a temporary PIN, and requ
 	assert.equal(harness.emailCalls.length, 1);
 });
 
+test("faculty plaintext passwords are checked server-side and ADMIN sessions stay validated", () => {
+	const harness = createHarness({
+		Faculty: [
+			["FacultyID", "FullName", "Password", "Role"],
+			[216, "Ralph Laviste", 216, "ADMIN"],
+		],
+	});
+	createCanonicalSheets(harness);
+	harness.context.digestToken_ = (value) => `digest:${value}`;
+	harness.context.randomToken_ = () => "a".repeat(64);
+
+	harness.properties.AUTH_ENABLED = "true";
+	const login = harness.context.dispatchApi_({
+		action: "auth.facultyLogin",
+		facultyId: "216",
+		password: "216",
+	});
+	assert.equal(login.data.student.name, "Ralph Laviste");
+	assert.equal(login.data.student.role, "ADMIN");
+	assert.doesNotMatch(JSON.stringify(login), /Password|hash/);
+	assert.equal(
+		harness.context.getAllRecords_("Faculty")[0].Password,
+		undefined,
+	);
+	assert.equal(
+		harness.context.requireAdmin_(login.data.accessToken).studentId,
+		"FACULTY:216",
+	);
+	assert.throws(
+		() => harness.context.dispatchApi_({
+			action: "student.profile",
+			accessToken: login.data.accessToken,
+		}),
+		(error) => error.apiCode === "FORBIDDEN",
+	);
+	assert.throws(
+		() => harness.context.loginFaculty_({ facultyId: "216", password: "wrong" }),
+		(error) => error.apiCode === "UNAUTHORIZED",
+	);
+});
+
 test("temporary PIN login expires and restricts the session until a different password is set", () => {
 	const harness = createHarness();
 	createCanonicalSheets(harness);

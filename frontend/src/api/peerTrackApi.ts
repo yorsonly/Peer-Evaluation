@@ -209,6 +209,28 @@ export async function loginStudent(input: {
 	return result;
 }
 
+export async function loginFaculty(input: {
+	facultyId: string;
+	password: string;
+}): Promise<{
+	accessToken: string;
+	expiresAt: string;
+	student: StudentProfile;
+	mustChangePassword?: boolean;
+}> {
+	const result = await post<{
+		accessToken: string;
+		expiresAt: string;
+		student: StudentProfile;
+		mustChangePassword?: boolean;
+	}>("auth.facultyLogin", input);
+	accessToken = result.accessToken;
+	if (typeof sessionStorage !== "undefined") {
+		sessionStorage.setItem(SESSION_STORAGE_KEY, accessToken);
+	}
+	return result;
+}
+
 export async function changeStudentPassword(input: {
 	newPassword: string;
 }): Promise<StudentProfile> {

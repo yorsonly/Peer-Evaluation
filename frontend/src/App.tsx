@@ -8,7 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import AdminDashboard from "./AdminDashboard";
 import {
 	type CategoryId,
@@ -22,6 +22,7 @@ import {
 	getStudentEvaluationDashboard,
 	hasAccessToken,
 	listCycleQuestions,
+	loginFaculty,
 	loginStudent,
 	logoutStudent,
 	registerStudent,
@@ -243,6 +244,7 @@ function PasswordVisibilityIcon({ visible }: { visible: boolean }) {
 
 export default function App() {
 	const location = useLocation();
+	const navigate = useNavigate();
 	const [profile, setProfile] = useState<Profile | null>(null);
 	const [page, setPage] = useState<Page>("dashboard");
 	const [hasVisitedAdminRoute, setHasVisitedAdminRoute] = useState(
@@ -254,6 +256,9 @@ export default function App() {
 		"idle" | "exit" | "enter"
 	>("idle");
 	const [loginEmail, setLoginEmail] = useState("");
+	const [loginAudience, setLoginAudience] = useState<"student" | "faculty">(
+		"student",
+	);
 	const [loginPassword, setLoginPassword] = useState("");
 	const [loginError, setLoginError] = useState("");
 	const [passwordShake, setPasswordShake] = useState(false);
@@ -373,7 +378,14 @@ export default function App() {
 		let cancelled = false;
 		getCurrentStudent()
 			.then((student) => {
-				if (!cancelled) setProfile(student);
+				if (!cancelled) {
+					setProfile(student);
+					if (student.role === "ADMIN") {
+						navigate("/admin", { replace: true });
+					} else if (location.pathname === "/admin") {
+						navigate("/", { replace: true });
+					}
+				}
 			})
 			.catch(() => {
 				clearSession();
@@ -385,7 +397,7 @@ export default function App() {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [location.pathname, navigate]);
 
 	useEffect(() => {
 		if (location.pathname === "/admin") {
@@ -771,10 +783,16 @@ export default function App() {
 	async function handleLogin(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		try {
-			const result = await loginStudent({
-				email: loginEmail,
-				password: loginPassword,
-			});
+			const result =
+				loginAudience === "faculty"
+					? await loginFaculty({
+							facultyId: loginEmail,
+							password: loginPassword,
+						})
+					: await loginStudent({
+							email: loginEmail,
+							password: loginPassword,
+						});
 			setLoginError("");
 			setPasswordShake(false);
 			setLoginPassword("");
@@ -786,6 +804,9 @@ export default function App() {
 			setDashboardLoading(true);
 			setProfile(result.student);
 			setPage("dashboard");
+			navigate(result.student.role === "ADMIN" ? "/admin" : "/", {
+				replace: true,
+			});
 			setFormError("");
 			setNotice("");
 			setMustChangePassword(false);
@@ -865,6 +886,7 @@ export default function App() {
 		setConfirmNewPassword("");
 		setPasswordChangeError("");
 		setNotice("");
+		navigate("/", { replace: true });
 	}
 
 	function openProfile() {
@@ -1341,9 +1363,32 @@ export default function App() {
 							) : authMode === "login" ? (
 								<form className="form-stack" onSubmit={handleLogin}>
 									<label className="field-label">
-										Institutional email
+										Account type
+										<select
+											className="field-control"
+											onChange={(event) => {
+												setLoginAudience(
+													event.target.value === "faculty"
+														? "faculty"
+														: "student",
+												);
+												setLoginEmail("");
+												setLoginError("");
+											}}
+											value={loginAudience}
+										>
+											<option value="student">Student</option>
+											<option value="faculty">Faculty / administrator</option>
+										</select>
+									</label>
+									<label className="field-label">
+										{loginAudience === "faculty"
+											? "Faculty ID"
+											: "Institutional email"}
 										<input
-											autoComplete="email"
+											autoComplete={
+												loginAudience === "faculty" ? "off" : "email"
+											}
 											className="field-control"
 											onChange={(event) => {
 												setLoginEmail(event.target.value);
@@ -1351,7 +1396,7 @@ export default function App() {
 												setPasswordShake(false);
 											}}
 											required
-											type="email"
+											type={loginAudience === "faculty" ? "text" : "email"}
 											value={loginEmail}
 										/>
 									</label>
@@ -1388,10 +1433,12 @@ export default function App() {
 											</button>
 										</div>
 									</label>
-									<p className="field-help">
-										New accounts can sign in with the temporary PIN sent to
-										their email.
-									</p>
+									{loginAudience === "student" && (
+										<p className="field-help">
+											New accounts can sign in with the temporary PIN sent to
+											their email.
+										</p>
+									)}
 									{loginError && (
 										<p
 											className="form-error"

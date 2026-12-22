@@ -12,6 +12,8 @@ TypeScript, and Vite. The backend uses Google Apps Script and Google Sheets.
   their title separately from the description; other questions retain their full text.
   Student questions and categories come from cycle snapshots rather than frontend
   fixtures.
+- Faculty sign-in uses the `Faculty` sheet's `FacultyID`, `Password`, and `Role`;
+  `ADMIN` accounts are sent to the protected admin workspace.
 - The admin dashboard loads periods, groups, and computed results through the API. Admin
   routes require a restored session whose roster role is `ADMIN`.
 - The frontend test suite uses mocked API responses. The Apps Script mock suite checks
@@ -44,7 +46,7 @@ variables.
 
 ## Sheets schema and setup
 
-The canonical application tabs are `Students`, `Groups`, `Question Bank`,
+The canonical application tabs are `Students`, `Faculty`, `Groups`, `Question Bank`,
 `Evaluation Cycles`, `CycleQuestions`, `Ratings`, `Results Summary`, `Evaluations`, and
 `AuthSessions`. `QuestionBank`, `EvaluationCycles`, and `ResultsSummary` are preserved
 legacy tabs and are never treated as active tables. Setup reports them and will not
@@ -52,15 +54,17 @@ create a missing canonical tab beside its legacy duplicate automatically.
 
 `getPeerTrackSheetReport()` is read-only. `setupPeerTrackSheets()` adds missing headers
 at the end of existing headers and creates genuinely missing tabs when safe. It never
-deletes or renames tabs, reorders columns, clears rows, or touches the legacy `PASSWORD`
-column. Run setup and migrations only against a dedicated test spreadsheet until their
-reports have been reviewed.
+deletes or renames tabs, reorders columns, or clears rows. Run setup and migrations only
+against a dedicated test spreadsheet until their reports have been reviewed.
 
 The schema additions are:
 
 - **Students:** `PASSWORD HASH`, `ACCOUNT STATUS`, `ROLE`, `EMAIL VERIFIED AT`,
   verification-token hash/expiry/send timestamps, `PASSWORD CHANGE REQUIRED`,
   `TEMPORARY PIN EXPIRES AT`, and created/updated timestamps.
+- **Faculty:** `FacultyID`, `FullName`, `Password`, and `Role`. Faculty passwords remain
+  plaintext in the sheet by design. The backend reads them only to verify faculty login;
+  API responses omit the `Password` column.
 - **Groups:** `SUBJECT`.
 - **Question Bank:** `POSITION`, `ACTIVE`.
 - **Evaluation Cycles:** `OPEN AT`, `CLOSES AT`, `CREATED BY`, `UPDATED BY`, timestamps.
@@ -85,18 +89,20 @@ contributes to numeric results. If the existing Question Bank has no populated
 order; the Question Bank cells themselves are not changed. Populated positions must be
 positive integers and unique within each rating category.
 
-The existing `PASSWORD` column and its values are intentionally untouched and are never
-read or written by the new authentication code. New passwords are stored only as salted
-PBKDF2-HMAC-SHA-256 hashes. The Apps Script implementation uses 600,000 iterations;
+Student passwords are stored only as salted PBKDF2-HMAC-SHA-256 hashes. The Faculty tab
+uses the `Password` column directly and does not hash faculty passwords. Faculty
+credentials are compared on the Apps Script backend and never returned through the API,
+but spreadsheet editors can read them. Restrict spreadsheet sharing and use strong,
+unique faculty passwords. The student Apps Script hasher uses 600,000 iterations;
 the HMAC/SHA-256 rounds run in JavaScript with precomputed HMAC pad states, avoiding an
 Apps Script Utilities call on every iteration. Run `testPasswordHasher()` for quick
 reference-vector checks, then run `testPasswordHasherProductionOnce()` once to verify
 the 600,000-iteration output and measure runtime in Apps Script. Authentication endpoints
-fail closed unless Script Property `AUTH_ENABLED` is exactly `true`. Roster matching uses
-`EMAIL` and `STUDENT ID`; configure `CITU_EMAIL_DOMAIN` and `SPREADSHEET_ID` in Script
-Properties before testing. Keep `AUTH_ENABLED` unset in production. In the isolated test
-project, set it to `true` only after the hasher, deployment, and browser transport checks
-pass and test roster rows are prepared.
+fail closed unless Script Property `AUTH_ENABLED` is exactly `true`. Student matching uses
+`EMAIL` and `STUDENT ID`; Faculty matching uses `FacultyID` and the plaintext `Password`
+column. Configure `CITU_EMAIL_DOMAIN` and `SPREADSHEET_ID` in Script Properties for
+student registration. Keep `AUTH_ENABLED` unset until the hasher, deployment, and browser
+transport checks pass. Production also requires `AUTH_ENABLED=true` once those checks pass.
 
 Registration looks up the Student ID in the Students roster, updates that unclaimed
 roster row with the submitted email, then emails an eight-digit temporary PIN. A submitted
@@ -131,7 +137,8 @@ Successful responses use `{ "success": true, "data": ... }`; errors use
 `{ "success": false, "error": { "code": "...", "message": "..." } }`.
 
 - `GET ?action=health`
-- `POST auth.register`, `auth.login`, `auth.changePassword`, `auth.logout`, `auth.me`
+- `POST auth.register`, `auth.login`, `auth.facultyLogin`, `auth.changePassword`,
+  `auth.logout`, `auth.me`
 - `GET ?action=auth.verify&token=...`
 - `POST admin.cycles.list`, `admin.cycles.create`, `admin.cycles.setStatus`
 - `POST student.groups.list`, `student.profile`
@@ -141,7 +148,12 @@ Successful responses use `{ "success": true, "data": ... }`; errors use
   `evaluations.submit`
 - `POST admin.results.cycle`
 
-Administrator operations require an active session and `ROLE=ADMIN` on the roster row.
+Administrator operations require an active session and `ROLE=ADMIN` on the student roster
+or Faculty row. Faculty login uses `FacultyID` plus the `Password` sheet value, creates the
+same hashed-token server-side session as student login, and returns only the account's
+name and role with the session profile. Faculty credentials are never returned by the API.
+Faculty accounts currently need `Role=ADMIN` to use the existing admin workspace. Student
+registration and email/PIN flows remain unchanged.
 Student evaluation operations verify the session, subject, group membership, open cycle,
 no-self-rating rule, rating range/step, required answers, duplicate evaluation, and
 submitted immutability. Once every peer has completed a category, submissions are also
@@ -149,8 +161,8 @@ blocked if all peers have the same unrounded average for that category; the eval
 excluded, and earlier peer submissions remain allowed while the group is incomplete. The
 frontend warns live within affected categories using saved peer ratings and current edits.
 The legacy `auth.verify` route remains for older verification links and displays a styled
-result page; new registrations use the emailed temporary PIN instead. Keep `AUTH_ENABLED`
-unset until the hasher, email flow, and deployment access checks pass.
+result page; new registrations use the emailed temporary PIN instead. Keep
+`AUTH_ENABLED` unset until the hasher, email flow, and deployment access checks pass.
 
 The `CycleQuestions` migration appends `CYCLE QUESTION ID` if absent, assigns IDs only
 where missing, and preserves existing values and row order. It repairs a blank Ratings
@@ -182,14 +194,23 @@ Run these functions in order:
    persistence in the dedicated test spreadsheet. It creates uniquely tagged temporary
    records and deletes only records matching those generated IDs.
 
-Do not run these destructive-capable setup/migration/test operations against production.
-After the editor round-trip, inspect the test spreadsheet to confirm saved records and
-cleanup. The round-trip has not been run from this repository environment.
+Do not run `setupPeerTrackSheets()`, `migrateCycleQuestionIds()`, or
+`testEditorEvaluationRoundTrip()` against production. The editor round-trip has not been
+run from this repository environment.
 
 ## Before production
 
-Confirm the official CIT-U email domain, temporary-PIN email delivery, admin provisioning,
-and final-rating formula. The source of self-ratings is unresolved: peer evaluations
+After validating on the dedicated test deployment, configure production Apps Script
+properties (`SPREADSHEET_ID` and `CITU_EMAIL_DOMAIN`) and set `AUTH_ENABLED=true`, then
+deploy a new Apps Script web app version. In Vercel, set server-side
+`PEERTRACK_API_URL` to that deployment's `/exec` URL and set
+`PEERTRACK_BROWSER_WRITES_ENABLED=true`; redeploy so the proxy accepts the login POST.
+Keep these values server-side, never in `VITE_` variables. Leave the proxy write flag
+off until the authentication and unauthorized-access checks are complete; enable it on
+the verified deployment so browser sign-in requests can reach Apps Script.
+
+Confirm the official CIT-U email domain, temporary-PIN email delivery, Faculty role
+provisioning, and final-rating formula. The source of self-ratings is unresolved: peer evaluations
 reject self-ratings, so the result API currently returns `selfRating: null` rather than
 inventing a separate self-assessment flow. Permitted profile/group update fields are
 also undefined. Browser CORS, email delivery, and the protected end-to-end flows still

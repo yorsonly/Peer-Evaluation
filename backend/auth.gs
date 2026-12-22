@@ -308,6 +308,52 @@ function verifyEmail_(token) {
   });
 }
 
+function loginFaculty_(request) {
+  requireAuthenticationEnabled_();
+  const facultyId = String(request.facultyId || "").trim();
+  const password = String(request.password || "");
+  const attemptKey = "faculty-login:" + digestToken_(facultyId.toUpperCase());
+  const cache = CacheService.getScriptCache();
+  const attempts = Number(cache.get(attemptKey) || 0);
+  if (attempts >= 8) {
+    throw apiException_("RATE_LIMITED", "Too many sign-in attempts. Try again later.");
+  }
+
+  const faculty = facultyId
+    ? findRecord_("Faculty", "FACULTYID", facultyId, true)
+    : null;
+  const role = String(faculty ? recordValue_(faculty, "ROLE") : "").trim().toUpperCase();
+  const storedPassword = faculty ? recordValue_(faculty, "PASSWORD") : "";
+  const valid = faculty &&
+    role === "ADMIN" &&
+    password !== "" &&
+    String(storedPassword == null ? "" : storedPassword) === password;
+  if (!valid) {
+    cache.put(attemptKey, String(attempts + 1), 900);
+    throw apiException_("UNAUTHORIZED", "Faculty ID or password is incorrect.");
+  }
+  cache.remove(attemptKey);
+
+  const token = randomToken_();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + PEERTRACK_SESSION_HOURS_ * 3600000);
+  appendRecord_("AuthSessions", {
+    "SESSION ID": Utilities.getUuid(),
+    "STUDENT ID": "FACULTY:" + String(recordValue_(faculty, "FACULTYID")),
+    "TOKEN HASH": digestToken_(token),
+    "EXPIRES AT": expiresAt,
+    "CREATED AT": now
+  });
+  return {
+    success: true,
+    data: {
+      accessToken: token,
+      expiresAt: expiresAt.toISOString(),
+      student: publicFaculty_(faculty)
+    }
+  };
+}
+
 function loginStudent_(request) {
   requireAuthenticationEnabled_();
   const email = normalizeEmail_(request.email);
@@ -431,6 +477,16 @@ function logoutStudent_(accessToken) {
 
 function getSessionStudent_(accessToken) {
   const session = findActiveSession_(accessToken);
+  const sessionIdentity = String(session["STUDENT ID"] || "");
+  if (sessionIdentity.indexOf("FACULTY:") === 0) {
+    const facultyId = sessionIdentity.slice("FACULTY:".length);
+    const faculty = findRecord_("Faculty", "FACULTYID", facultyId, true);
+    if (!faculty ||
+        String(recordValue_(faculty, "ROLE") || "").trim().toUpperCase() !== "ADMIN") {
+      throw apiException_("UNAUTHORIZED", "The session is no longer valid.");
+    }
+    return publicFaculty_(faculty);
+  }
   const student = findRecord_("Students", "STUDENT ID", session["STUDENT ID"], true);
   if (!student ||
       String(student["ACCOUNT STATUS"]).toUpperCase() !== "ACTIVE" ||
@@ -445,6 +501,14 @@ function getSessionStudent_(accessToken) {
     );
   }
   return publicStudent_(student);
+}
+
+function requireStudentSession_(accessToken) {
+  const profile = getSessionStudent_(accessToken);
+  if (String(profile.studentId).indexOf("FACULTY:") === 0) {
+    throw apiException_("FORBIDDEN", "Student access is required.");
+  }
+  return profile;
 }
 
 function findActiveSession_(accessToken) {
@@ -470,6 +534,26 @@ function publicStudent_(student) {
     teamCode: String(student["TEAM CODE"] || ""),
     role: String(student.ROLE || "STUDENT").toUpperCase()
   };
+}
+
+function publicFaculty_(faculty) {
+  return {
+    studentId: "FACULTY:" + String(recordValue_(faculty, "FACULTYID")),
+    name: String(recordValue_(faculty, "FULLNAME") || ""),
+    email: "",
+    subject: "",
+    section: "",
+    teamCode: "",
+    role: String(recordValue_(faculty, "ROLE") || "").toUpperCase()
+  };
+}
+
+function recordValue_(record, columnName) {
+  const normalizedColumn = normalizeHeader_(columnName);
+  const key = Object.keys(record).find(function(name) {
+    return normalizeHeader_(name) === normalizedColumn;
+  });
+  return key === undefined ? "" : record[key];
 }
 
 function normalizeEmail_(email) {

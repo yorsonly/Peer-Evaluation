@@ -108,6 +108,47 @@ it("uses the returned session token for protected period requests", async () => 
 	});
 });
 
+it("authenticates faculty through the Faculty ID endpoint and stores its session token", async () => {
+	const storage = new Map<string, string>();
+	vi.stubGlobal("sessionStorage", {
+		getItem: (key: string) => storage.get(key) ?? null,
+		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key),
+	});
+	const fetchMock = vi.fn().mockResolvedValue(
+		new Response(
+			JSON.stringify({
+				success: true,
+				data: {
+					accessToken: "faculty-session",
+					expiresAt: "2030-01-01T00:00:00.000Z",
+					student: {
+						studentId: "FACULTY:216",
+						name: "Ralph Laviste",
+						email: "",
+						subject: "",
+						section: "",
+						teamCode: "",
+						role: "ADMIN",
+					},
+				},
+			}),
+			{ status: 200 },
+		),
+	);
+	vi.stubGlobal("fetch", fetchMock);
+	const api = await import("./peerTrackApi");
+
+	await api.loginFaculty({ facultyId: "216", password: "example-pass" });
+
+	expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
+		action: "auth.facultyLogin",
+		facultyId: "216",
+		password: "example-pass",
+	});
+	expect(storage.get("peertrack.accessToken")).toBe("faculty-session");
+});
+
 it("surfaces API validation errors", async () => {
 	vi.stubGlobal(
 		"fetch",

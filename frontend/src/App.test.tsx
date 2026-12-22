@@ -18,6 +18,7 @@ import type {
 
 const api = vi.hoisted(() => ({
 	loginStudent: vi.fn(),
+	loginFaculty: vi.fn(),
 	registerStudent: vi.fn(),
 	changeStudentPassword: vi.fn(),
 	getStudentEvaluationDashboard: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("./api/peerTrackApi", () => ({
 	listAdminGroups: api.listAdminGroups,
 	listEvaluationPeriods: api.listEvaluationPeriods,
 	listCycleQuestions: api.listCycleQuestions,
+	loginFaculty: api.loginFaculty,
 	loginStudent: api.loginStudent,
 	logoutStudent: vi.fn(),
 	registerStudent: api.registerStudent,
@@ -108,6 +110,19 @@ beforeEach(() => {
 			section: "A",
 			teamCode: "TEAM-1",
 			role: "STUDENT",
+		},
+	});
+	api.loginFaculty.mockResolvedValue({
+		accessToken: "faculty-token",
+		expiresAt: "2030-01-01T00:00:00Z",
+		student: {
+			studentId: "FACULTY:216",
+			name: "Ralph Laviste",
+			email: "",
+			subject: "",
+			section: "",
+			teamCode: "",
+			role: "ADMIN",
 		},
 	});
 	api.registerStudent.mockResolvedValue({
@@ -206,6 +221,29 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 	vi.clearAllMocks();
+});
+
+it("signs in faculty by Faculty ID and routes ADMIN accounts to the admin workspace", async () => {
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter initialEntries={["/"]}>
+			<App />
+		</MemoryRouter>,
+	);
+
+	await user.selectOptions(screen.getByLabelText("Account type"), "faculty");
+	await user.type(screen.getByLabelText("Faculty ID"), "216");
+	await user.type(screen.getByLabelText("Password"), "216");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+	expect(api.loginFaculty).toHaveBeenCalledWith({
+		facultyId: "216",
+		password: "216",
+	});
+	expect(
+		await screen.findByRole("heading", { name: "Evaluation management" }),
+	).toBeInTheDocument();
+	expect(api.loginStudent).not.toHaveBeenCalled();
 });
 
 it("requires a new password after the temporary PIN is used", async () => {

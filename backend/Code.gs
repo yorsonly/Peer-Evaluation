@@ -83,6 +83,8 @@ function dispatchApi_(request) {
       return registerStudent_(request);
     case "auth.login":
       return loginStudent_(request);
+    case "auth.facultyLogin":
+      return loginFaculty_(request);
     case "auth.changePassword":
       return changeStudentPassword_(request);
     case "auth.logout":
@@ -97,15 +99,15 @@ function dispatchApi_(request) {
     case "admin.cycles.setStatus":
       return setCycleStatus_(request, requireAdmin_(request.accessToken));
     case "student.groups.list":
-      return { success: true, data: listStudentGroups_(getSessionStudent_(request.accessToken)) };
+      return { success: true, data: listStudentGroups_(requireStudentSession_(request.accessToken)) };
     case "student.profile":
-      return { success: true, data: getSessionStudent_(request.accessToken) };
+      return { success: true, data: requireStudentSession_(request.accessToken) };
     case "questions.forCycle":
       return {
         success: true,
         data: listCycleQuestionsForStudent_(
           String(request.cycleId || "").trim(),
-          getSessionStudent_(request.accessToken)
+          requireStudentSession_(request.accessToken)
         )
       };
     case "evaluations.get":
@@ -114,18 +116,18 @@ function dispatchApi_(request) {
         data: getEvaluationForStudent_(
           String(request.cycleId || "").trim(),
           String(request.targetId || "").trim(),
-          getSessionStudent_(request.accessToken)
+          requireStudentSession_(request.accessToken)
         )
       };
     case "evaluations.dashboard":
       return {
         success: true,
-        data: getStudentEvaluationDashboard_(getSessionStudent_(request.accessToken))
+        data: getStudentEvaluationDashboard_(requireStudentSession_(request.accessToken))
       };
     case "evaluations.saveDraft":
-      return saveEvaluationDraft_(request, getSessionStudent_(request.accessToken));
+      return saveEvaluationDraft_(request, requireStudentSession_(request.accessToken));
     case "evaluations.submit":
-      return submitEvaluation_(request, getSessionStudent_(request.accessToken));
+      return submitEvaluation_(request, requireStudentSession_(request.accessToken));
     case "admin.groups.list":
       requireAdmin_(request.accessToken);
       return { success: true, data: listGroups_() };
