@@ -1,3 +1,5 @@
+const PEERTRACK_RECORD_CACHE_ = {};
+
 const PEERTRACK_SHEET_HEADERS_ = {
   "Students": [
     "NAME", "STUDENT ID", "COURSE", "SECTION", "TEAM CODE", "EMAIL",
@@ -203,15 +205,24 @@ function getHeaderMap_(sheet) {
 }
 
 function getRecords_(sheetName, includePrivate) {
+  const cacheKey = sheetName + ":" + (includePrivate ? "private" : "public");
+  if (PEERTRACK_RECORD_CACHE_[cacheKey]) {
+    return PEERTRACK_RECORD_CACHE_[cacheKey].map(function(record) {
+      return Object.assign({}, record);
+    });
+  }
   const sheet = getSheet_(sheetName);
   const lastRow = sheet.getLastRow();
   const headerMap = getHeaderMap_(sheet);
   validateSheetSchema_(sheetName, headerMap);
-  if (lastRow < 2) return [];
+  if (lastRow < 2) {
+    PEERTRACK_RECORD_CACHE_[cacheKey] = [];
+    return [];
+  }
 
   const values = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues();
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  return values.map(function(row, rowIndex) {
+  const records = values.map(function(row, rowIndex) {
     const record = { _rowNumber: rowIndex + 2 };
     headers.forEach(function(header, index) {
       const normalized = normalizeHeader_(header);
@@ -220,6 +231,10 @@ function getRecords_(sheetName, includePrivate) {
     });
     record._headerMap = headerMap;
     return record;
+  });
+  PEERTRACK_RECORD_CACHE_[cacheKey] = records;
+  return records.map(function(record) {
+    return Object.assign({}, record);
   });
 }
 
@@ -469,6 +484,7 @@ function appendRecords_(sheetName, records) {
   });
   const firstRow = sheet.getLastRow() + 1;
   sheet.getRange(firstRow, 1, rows.length, lastColumn).setValues(rows);
+  clearRecordCache_(sheetName);
   return firstRow;
 }
 
@@ -484,6 +500,12 @@ function updateRecord_(sheetName, rowNumber, updates) {
     values[column - 1] = updates[key];
   });
   sheet.getRange(rowNumber, 1, 1, lastColumn).setValues([values]);
+  clearRecordCache_(sheetName);
+}
+
+function clearRecordCache_(sheetName) {
+  delete PEERTRACK_RECORD_CACHE_[sheetName + ":public"];
+  delete PEERTRACK_RECORD_CACHE_[sheetName + ":private"];
 }
 
 function testSpreadsheetConnection() {
@@ -498,3 +520,4 @@ function testSpreadsheetConnection() {
 function testGetStudents() {
   return getAllRecords_("Students");
 }
+

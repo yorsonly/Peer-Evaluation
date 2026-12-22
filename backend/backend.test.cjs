@@ -769,6 +769,11 @@ test("matches an open cycle to student roster courses with a course-code prefix"
 			.status,
 		"DRAFT",
 	);
+	const combinedDashboard =
+		harness.context.getStudentEvaluationDashboard_(student);
+	assert.equal(combinedDashboard.questions.length > 0, true);
+	assert.equal(combinedDashboard.drafts.length, 1);
+	assert.equal(combinedDashboard.drafts[0].status, "DRAFT");
 });
 
 test("drafts update, ratings validate, optional feedback is excluded from averages, and submitted evaluations lock", () => {
@@ -908,6 +913,10 @@ test("feedback is optional at a high average and required below 7.5 without ente
 		/Submitted evaluations cannot be edited/,
 	);
 	const result = harness.context.calculateCycleResults_(cycle.data.id);
+	const combinedResults =
+		harness.context.calculateCycleResultsForCycles_([cycle.data.id]);
+	assert.equal(combinedResults.length, 1);
+	assert.equal(combinedResults[0].submittedEvaluationCount, 1);
 	const target = result.students.find((item) => item.studentId === "S2");
 	assert.equal(target.peerAverage, 8);
 	assert.equal(target.selfRating, null);

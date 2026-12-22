@@ -47,6 +47,85 @@ it("checks backend health through the same API proxy", async () => {
 	expect(fetchMock).toHaveBeenCalledWith("/api/peertrack?action=health");
 });
 
+it("deduplicates identical in-flight protected read requests", async () => {
+	const storage = new Map([["peertrack.accessToken", "session-token"]]);
+	vi.stubGlobal("sessionStorage", {
+		getItem: (key: string) => storage.get(key) ?? null,
+		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key),
+	});
+	let resolveResponse!: (response: Response) => void;
+	const responsePromise = new Promise<Response>((resolve) => {
+		resolveResponse = resolve;
+	});
+	const fetchMock = vi.fn().mockReturnValue(responsePromise);
+	vi.stubGlobal("fetch", fetchMock);
+	const api = await import("./peerTrackApi");
+
+	const first = api.getCurrentStudent();
+	const second = api.getCurrentStudent();
+	expect(fetchMock).toHaveBeenCalledTimes(1);
+
+	resolveResponse(
+		new Response(
+			JSON.stringify({
+				success: true,
+				data: {
+					studentId: "student-1",
+					name: "Maya Chen",
+					email: "maya@cit.edu",
+					subject: "Capstone 1",
+					section: "A",
+					teamCode: "TEAM-1",
+					role: "STUDENT",
+				},
+			}),
+			{ status: 200 },
+		),
+	);
+	await expect(Promise.all([first, second])).resolves.toHaveLength(2);
+});
+
+it("requests all cycle results in one combined read", async () => {
+	const storage = new Map([["peertrack.accessToken", "session-token"]]);
+	vi.stubGlobal("sessionStorage", {
+		getItem: (key: string) => storage.get(key) ?? null,
+		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key),
+	});
+	const fetchMock = vi.fn().mockResolvedValue(
+		new Response(
+			JSON.stringify({
+				success: true,
+				data: [
+					{
+						cycleId: "cycle-1",
+						subject: "Capstone 1",
+						period: "Midterms",
+						submittedEvaluationCount: 0,
+						students: [],
+					},
+				],
+			}),
+			{ status: 200 },
+		),
+	);
+	vi.stubGlobal("fetch", fetchMock);
+	const api = await import("./peerTrackApi");
+
+	const results = await api.getCycleResultsForCycles(["cycle-1"]);
+
+	expect(results).toHaveLength(1);
+	expect(fetchMock).toHaveBeenCalledTimes(1);
+	expect(
+		JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string),
+	).toMatchObject({
+		action: "admin.results.all",
+		cycleIds: ["cycle-1"],
+		accessToken: "session-token",
+	});
+});
+
 it("uses the returned session token for protected period requests", async () => {
 	const fetchMock = vi
 		.fn()

@@ -1,5 +1,6 @@
 const API_URL = "/api/peertrack";
 const SESSION_STORAGE_KEY = "peertrack.accessToken";
+const inFlightReadRequests = new Map<string, Promise<unknown>>();
 let accessToken: string | null =
 	typeof sessionStorage === "undefined"
 		? null
@@ -64,6 +65,8 @@ export interface StudentEvaluationDashboard {
 	cycle: EvaluationPeriod | null;
 	group: StudentGroup | null;
 	evaluations: { targetId: string; status: EvaluationDraft["status"] }[];
+	questions?: CycleQuestion[];
+	drafts?: EvaluationDraft[];
 }
 
 export interface EvaluationDraft {
@@ -156,6 +159,22 @@ async function post<T>(action: string, values: Record<string, unknown> = {}) {
 		throw new Error(result.error.message);
 	}
 	return result.data;
+}
+
+async function postRead<T>(
+	action: string,
+	values: Record<string, unknown> = {},
+): Promise<T> {
+	const key = `${action}:${JSON.stringify(values)}`;
+	const existing = inFlightReadRequests.get(key);
+	if (existing) return existing as Promise<T>;
+	const request = post<T>(action, values);
+	inFlightReadRequests.set(key, request);
+	request.then(
+		() => inFlightReadRequests.delete(key),
+		() => inFlightReadRequests.delete(key),
+	);
+	return request;
 }
 
 export async function checkBackendConnection(): Promise<HealthResponse> {
@@ -264,11 +283,13 @@ export function clearSession(): void {
 }
 
 export async function getCurrentStudent(): Promise<StudentProfile> {
-	return post("auth.me", { accessToken: requireAccessToken() });
+	return postRead("auth.me", { accessToken: requireAccessToken() });
 }
 
 export async function listEvaluationPeriods(): Promise<EvaluationPeriod[]> {
-	return post("admin.cycles.list", { accessToken: requireAccessToken() });
+	return postRead("admin.cycles.list", {
+		accessToken: requireAccessToken(),
+	});
 }
 
 export async function createEvaluationPeriod(input: {
@@ -300,7 +321,7 @@ export async function listStudentGroups(): Promise<StudentGroup[]> {
 export async function listCycleQuestions(
 	cycleId: string,
 ): Promise<CycleQuestion[]> {
-	return post("questions.forCycle", {
+	return postRead("questions.forCycle", {
 		cycleId,
 		accessToken: requireAccessToken(),
 	});
@@ -316,14 +337,16 @@ export async function listQuestionBank(
 }
 
 export async function getStudentEvaluationDashboard(): Promise<StudentEvaluationDashboard> {
-	return post("evaluations.dashboard", { accessToken: requireAccessToken() });
+	return postRead("evaluations.dashboard", {
+		accessToken: requireAccessToken(),
+	});
 }
 
 export async function getEvaluation(
 	cycleId: string,
 	targetId: string,
 ): Promise<EvaluationDraft> {
-	return post("evaluations.get", {
+	return postRead("evaluations.get", {
 		cycleId,
 		targetId,
 		accessToken: requireAccessToken(),
@@ -353,14 +376,35 @@ export async function submitEvaluation(input: {
 }
 
 export async function listAdminGroups(): Promise<StudentGroup[]> {
-	return post("admin.groups.list", { accessToken: requireAccessToken() });
+	return postRead("admin.groups.list", { accessToken: requireAccessToken() });
 }
 
 export async function getCycleResults(cycleId: string): Promise<CycleResults> {
-	return post("admin.results.cycle", {
+	return postRead("admin.results.cycle", {
 		cycleId,
 		accessToken: requireAccessToken(),
 	});
+}
+
+export async function getCycleResultsForCycles(
+	cycleIds: string[],
+): Promise<CycleResults[]> {
+	if (cycleIds.length === 0) return [];
+	const values = {
+		cycleIds,
+		accessToken: requireAccessToken(),
+	};
+	try {
+		return await postRead("admin.results.all", values);
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			error.message === "Unknown API action."
+		) {
+			return Promise.all(cycleIds.map((cycleId) => getCycleResults(cycleId)));
+		}
+		throw error;
+	}
 }
 
 function requireAccessToken() {

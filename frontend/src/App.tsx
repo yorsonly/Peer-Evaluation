@@ -273,6 +273,8 @@ export default function App() {
 	const [passwordChangeSubmitting, setPasswordChangeSubmitting] =
 		useState(false);
 	const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+	const [passwordChangeSuccessOpen, setPasswordChangeSuccessOpen] =
+		useState(false);
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [profileNewPassword, setProfileNewPassword] = useState("");
 	const [profileConfirmPassword, setProfileConfirmPassword] = useState("");
@@ -322,6 +324,8 @@ export default function App() {
 	const backgroundFieldRef = useRef<HTMLDivElement | null>(null);
 	const evaluationGuidelinesDialogRef = useRef<HTMLDialogElement>(null);
 	const changePasswordDialogRef = useRef<HTMLDialogElement>(null);
+	const passwordChangeSuccessDialogRef = useRef<HTMLDialogElement>(null);
+	const passwordChangeSuccessTimerRef = useRef<number | null>(null);
 	const loadedStudentDataKeyRef = useRef<string | null>(null);
 	const loadedEvaluationIdsRef = useRef(new Set<string>());
 	const backgroundSizeRef = useRef<BackgroundSize | null>(null);
@@ -381,6 +385,9 @@ export default function App() {
 		[],
 	);
 
+	// Auth restoration is session-scoped; route changes do not require a second
+	// auth.me request.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: The session is restored once.
 	useEffect(() => {
 		if (!hasAccessToken()) {
 			setAuthLoading(false);
@@ -408,7 +415,7 @@ export default function App() {
 		return () => {
 			cancelled = true;
 		};
-	}, [location.pathname, navigate]);
+	}, []);
 
 	useEffect(() => {
 		if (location.pathname === "/admin") {
@@ -475,40 +482,55 @@ export default function App() {
 					return;
 				}
 
-				setQuestionsLoading(true);
-				const questions = await listCycleQuestions(cycle.id);
+				const combinedQuestions = dashboard.questions;
+				const combinedDrafts = dashboard.drafts;
+				const hasCombinedData =
+					Array.isArray(combinedQuestions) &&
+					Array.isArray(combinedDrafts);
+				setQuestionsLoading(!hasCombinedData);
+				const questions = hasCombinedData
+					? combinedQuestions
+					: await listCycleQuestions(cycle.id);
 				if (cancelled) return;
 				setCycleQuestions(questions);
 				setQuestionsLoading(false);
-				await Promise.all(
-					eligibleMembers.map(async (member) => {
-						try {
-							const evaluation = await getEvaluation(
-								cycle.id,
-								member.studentId,
-							);
-							if (cancelled) return;
-							loadedEvaluationIdsRef.current.add(member.studentId);
-							applySavedEvaluation(evaluation, questions);
-						} catch (error) {
-							if (!cancelled) {
-								loadSucceeded = false;
-								setApiError(
-									error instanceof Error
-										? error.message
-										: `Could not load ${member.name}'s saved evaluation.`,
-								);
-							}
-						} finally {
-							if (!cancelled) {
-								setTeammateEvaluationLoading((current) => ({
-									...current,
-									[member.studentId]: false,
-								}));
-							}
-						}
-					}),
-				);
+				const fallbackDrafts = hasCombinedData
+					? []
+					: await Promise.all(
+							eligibleMembers.map(async (member) => {
+								try {
+									return await getEvaluation(cycle.id, member.studentId);
+								} catch (error) {
+									if (!cancelled) {
+										loadSucceeded = false;
+										setApiError(
+											error instanceof Error
+												? error.message
+												: `Could not load ${member.name}'s saved evaluation.`,
+										);
+									}
+									return null;
+								} finally {
+									if (!cancelled) {
+										setTeammateEvaluationLoading((current) => ({
+											...current,
+											[member.studentId]: false,
+										}));
+									}
+								}
+							}),
+						);
+				const drafts = hasCombinedData
+					? combinedDrafts
+					: fallbackDrafts.filter(
+							(draft): draft is EvaluationDraft => draft !== null,
+						);
+				if (cancelled) return;
+				if (hasCombinedData) setTeammateEvaluationLoading({});
+				drafts.forEach((evaluation) => {
+					loadedEvaluationIdsRef.current.add(evaluation.targetId);
+					applySavedEvaluation(evaluation, questions);
+				});
 				if (!cancelled && loadSucceeded) {
 					loadedStudentDataKeyRef.current = studentDataKey;
 				}
@@ -555,6 +577,22 @@ export default function App() {
 		if (changePasswordOpen && !dialog.open) dialog.showModal();
 		if (!changePasswordOpen && dialog.open) dialog.close();
 	}, [changePasswordOpen]);
+
+	useEffect(() => {
+		const dialog = passwordChangeSuccessDialogRef.current;
+		if (!dialog) return;
+		if (passwordChangeSuccessOpen && !dialog.open) dialog.showModal();
+		if (!passwordChangeSuccessOpen && dialog.open) dialog.close();
+	}, [passwordChangeSuccessOpen]);
+
+	useEffect(
+		() => () => {
+			if (passwordChangeSuccessTimerRef.current !== null) {
+				window.clearTimeout(passwordChangeSuccessTimerRef.current);
+			}
+		},
+		[],
+	);
 
 	// Route changes replace the background field element referenced below.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Route changes require observing the new background field node.
@@ -903,11 +941,15 @@ export default function App() {
 			});
 			setProfile(student);
 			setProfilePasswordError("");
-			setNotice("Your password was updated successfully.");
 			setChangePasswordOpen(false);
 			setCurrentPassword("");
 			setProfileNewPassword("");
 			setProfileConfirmPassword("");
+			setPasswordChangeSuccessOpen(true);
+			passwordChangeSuccessTimerRef.current = window.setTimeout(() => {
+				passwordChangeSuccessTimerRef.current = null;
+				signOut();
+			}, 2500);
 		} catch (error) {
 			setProfilePasswordError(
 				error instanceof Error
@@ -929,6 +971,10 @@ export default function App() {
 	}
 
 	function signOut() {
+		if (passwordChangeSuccessTimerRef.current !== null) {
+			window.clearTimeout(passwordChangeSuccessTimerRef.current);
+			passwordChangeSuccessTimerRef.current = null;
+		}
 		void logoutStudent().catch(() => clearSession());
 		loadedStudentDataKeyRef.current = null;
 		loadedEvaluationIdsRef.current = new Set();
@@ -948,6 +994,7 @@ export default function App() {
 		setConfirmNewPassword("");
 		setPasswordChangeError("");
 		setNotice("");
+		setPasswordChangeSuccessOpen(false);
 		navigate("/", { replace: true });
 	}
 
@@ -1896,7 +1943,6 @@ export default function App() {
 							<button
 								className="button primary"
 								onClick={() => {
-									setNotice("");
 									setProfilePasswordError("");
 									setChangePasswordOpen(true);
 								}}
@@ -1904,7 +1950,6 @@ export default function App() {
 							>
 								Change password
 							</button>
-							{notice && <p className="success-message">{notice}</p>}
 						</div>
 					</section>
 				</main>
@@ -2053,6 +2098,27 @@ export default function App() {
 						</button>
 					</div>
 				</form>
+			</dialog>
+
+			<dialog
+				aria-labelledby="password-change-success-heading"
+				className="admin-create-dialog password-change-success-dialog"
+				onCancel={(event) => event.preventDefault()}
+				ref={passwordChangeSuccessDialogRef}
+			>
+				<div className="admin-create-dialog-card">
+					<div className="admin-dialog-heading">
+						<div>
+							<p className="eyebrow">Password updated</p>
+							<h2 id="password-change-success-heading">
+								Your password has been changed successfully
+							</h2>
+						</div>
+					</div>
+					<p className="muted">
+						For security, you’ll be signed out and asked to sign in again.
+					</p>
+				</div>
 			</dialog>
 
 			{page === "evaluation" && (

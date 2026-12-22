@@ -19,6 +19,7 @@ import type {
 const api = vi.hoisted(() => ({
 	createEvaluationPeriod: vi.fn(),
 	getCycleResults: vi.fn(),
+	getCycleResultsForCycles: vi.fn(),
 	listAdminGroups: vi.fn(),
 	listEvaluationPeriods: vi.fn(),
 	setEvaluationPeriodStatus: vi.fn(),
@@ -27,6 +28,7 @@ const api = vi.hoisted(() => ({
 vi.mock("./api/peerTrackApi", () => ({
 	createEvaluationPeriod: api.createEvaluationPeriod,
 	getCycleResults: api.getCycleResults,
+	getCycleResultsForCycles: api.getCycleResultsForCycles,
 	listAdminGroups: api.listAdminGroups,
 	listEvaluationPeriods: api.listEvaluationPeriods,
 	setEvaluationPeriodStatus: api.setEvaluationPeriodStatus,
@@ -65,6 +67,7 @@ beforeEach(() => {
 		submittedEvaluationCount: 0,
 		students: [],
 	});
+	api.getCycleResultsForCycles.mockResolvedValue([]);
 	api.createEvaluationPeriod.mockResolvedValue({
 		id: "cycle-1",
 		subject: "Capstone 1",
@@ -233,16 +236,16 @@ it("shows periods, groups, and ratings as each response arrives", async () => {
 		status: "Closed",
 	};
 	const groupRequest = deferred<StudentGroup[]>();
-	const resultsRequest = deferred<CycleResults>();
+	const resultsRequest = deferred<CycleResults[]>();
 	api.listEvaluationPeriods.mockResolvedValue([cycle]);
 	api.listAdminGroups.mockReturnValue(groupRequest.promise);
-	api.getCycleResults.mockReturnValue(resultsRequest.promise);
+	api.getCycleResultsForCycles.mockReturnValue(resultsRequest.promise);
 
 	const user = userEvent.setup();
 	render(<AdminDashboard />);
 	expect(await screen.findByText("Midterms")).toBeInTheDocument();
 	expect(api.listAdminGroups).not.toHaveBeenCalled();
-	expect(api.getCycleResults).not.toHaveBeenCalled();
+	expect(api.getCycleResultsForCycles).not.toHaveBeenCalled();
 
 	await user.click(
 		screen.getByRole("button", { name: "Group & student results" }),
@@ -290,12 +293,13 @@ it("shows periods, groups, and ratings as each response arrives", async () => {
 	);
 
 	await act(async () => {
-		resultsRequest.resolve({
-			cycleId: "cycle-1",
-			subject: "Capstone 1",
-			period: "Midterms",
-			submittedEvaluationCount: 1,
-			students: [
+		resultsRequest.resolve([
+			{
+				cycleId: "cycle-1",
+				subject: "Capstone 1",
+				period: "Midterms",
+				submittedEvaluationCount: 1,
+				students: [
 				{
 					studentId: "student-2",
 					name: "Alex Santos",
@@ -312,8 +316,9 @@ it("shows periods, groups, and ratings as each response arrives", async () => {
 						},
 					],
 				},
-			],
-		});
+				],
+			},
+		]);
 	});
 	expect(await within(detail).findByText("7.00")).toBeInTheDocument();
 });

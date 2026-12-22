@@ -19,6 +19,7 @@ import type {
 const api = vi.hoisted(() => ({
 	loginStudent: vi.fn(),
 	loginFaculty: vi.fn(),
+	logoutStudent: vi.fn(),
 	registerStudent: vi.fn(),
 	changeStudentPassword: vi.fn(),
 	getStudentEvaluationDashboard: vi.fn(),
@@ -29,6 +30,7 @@ const api = vi.hoisted(() => ({
 	listEvaluationPeriods: vi.fn(),
 	listAdminGroups: vi.fn(),
 	getCycleResults: vi.fn(),
+	getCycleResultsForCycles: vi.fn(),
 	createEvaluationPeriod: vi.fn(),
 	setEvaluationPeriodStatus: vi.fn(),
 }));
@@ -39,6 +41,7 @@ vi.mock("./api/peerTrackApi", () => ({
 	createEvaluationPeriod: api.createEvaluationPeriod,
 	getCurrentStudent: vi.fn(),
 	getCycleResults: api.getCycleResults,
+	getCycleResultsForCycles: api.getCycleResultsForCycles,
 	getEvaluation: api.getEvaluation,
 	getStudentEvaluationDashboard: api.getStudentEvaluationDashboard,
 	hasAccessToken: () => false,
@@ -47,7 +50,7 @@ vi.mock("./api/peerTrackApi", () => ({
 	listCycleQuestions: api.listCycleQuestions,
 	loginFaculty: api.loginFaculty,
 	loginStudent: api.loginStudent,
-	logoutStudent: vi.fn(),
+	logoutStudent: api.logoutStudent,
 	registerStudent: api.registerStudent,
 	saveEvaluationDraft: api.saveEvaluationDraft,
 	setEvaluationPeriodStatus: api.setEvaluationPeriodStatus,
@@ -125,6 +128,7 @@ beforeEach(() => {
 			role: "ADMIN",
 		},
 	});
+	api.logoutStudent.mockResolvedValue(undefined);
 	api.registerStudent.mockResolvedValue({
 		message: "Check your CIT-U email for your Peer Evaluation PIN.",
 	});
@@ -216,6 +220,7 @@ beforeEach(() => {
 		submittedEvaluationCount: 0,
 		students: [],
 	});
+	api.getCycleResultsForCycles.mockResolvedValue([]);
 });
 afterEach(() => {
 	cleanup();
@@ -284,6 +289,78 @@ it("shows a disabled signing-in state while student login is pending", async () 
 	});
 });
 
+it("uses combined dashboard questions and drafts without extra read requests", async () => {
+		api.getStudentEvaluationDashboard.mockResolvedValueOnce({
+			cycle: {
+				id: "cycle-1",
+				subject: "Capstone 1",
+				name: "Midterms",
+				categories: ["requirements-and-planning"],
+				status: "Open",
+			},
+			group: {
+				id: "TEAM-1",
+				code: "TEAM-1",
+				name: "Team One",
+				description: "",
+				subject: "Capstone 1",
+				members: [
+					{
+						studentId: "student-1",
+						name: "Maya Chen",
+						email: "maya@cit.edu",
+						subject: "Capstone 1",
+						section: "A",
+						teamCode: "TEAM-1",
+					},
+					{
+						studentId: "student-2",
+						name: "Alex Santos",
+						email: "alex@cit.edu",
+						subject: "Capstone 1",
+						section: "A",
+						teamCode: "TEAM-1",
+					},
+				],
+			},
+			evaluations: [],
+			questions: [
+				{
+					id: "cq-1",
+					questionId: "Q001",
+					category: "requirements-and-planning",
+					position: 1,
+					type: "RATING",
+					required: true,
+					text: "The teammate contributed to planning.",
+					subject: "Capstone 1",
+				},
+			],
+			drafts: [
+				{
+					cycleId: "cycle-1",
+					targetId: "student-2",
+					status: "NOT_STARTED",
+					answers: [],
+				},
+			],
+		});
+		const user = userEvent.setup();
+		render(
+			<MemoryRouter initialEntries={["/"]}>
+				<App />
+			</MemoryRouter>,
+		);
+
+		await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
+		await user.type(screen.getByLabelText("Password"), "old-password");
+		await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+		expect(await screen.findByText("Alex Santos")).toBeInTheDocument();
+		expect(api.listCycleQuestions).not.toHaveBeenCalled();
+		expect(api.getEvaluation).not.toHaveBeenCalled();
+	});
+
 it("shows a pending profile password modal and disables update while saving", async () => {
 	const pendingChange = deferred<
 		Awaited<ReturnType<typeof api.changeStudentPassword>>
@@ -335,6 +412,51 @@ it("shows a pending profile password modal and disables update while saving", as
 			role: "STUDENT",
 		});
 	});
+});
+
+it("shows password update success in a modal and logs out automatically", async () => {
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter initialEntries={["/"]}>
+			<App />
+		</MemoryRouter>,
+	);
+
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Password"), "old-password");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+	await user.click(
+		await screen.findByRole("button", { name: "Open profile for Maya Chen" }),
+	);
+	await user.click(
+		screen.getByRole("button", { name: "Change password" }),
+	);
+
+	await user.type(screen.getByLabelText("Current password"), "old-password");
+	await user.type(screen.getByLabelText("New password"), "new-password");
+	await user.type(
+		screen.getByLabelText("Confirm new password"),
+		"new-password",
+	);
+	await user.click(screen.getByRole("button", { name: "Update password" }));
+
+	expect(
+		await screen.findByRole("heading", {
+			name: "Your password has been changed successfully",
+		}),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText(
+			"For security, you’ll be signed out and asked to sign in again.",
+		),
+	).toBeInTheDocument();
+	expect(
+		await screen.findByRole(
+			"heading",
+			{ name: "Sign in" },
+			{ timeout: 3500 },
+		),
+	).toBeInTheDocument();
 });
 
 it("requires a new password after the temporary PIN is used", async () => {

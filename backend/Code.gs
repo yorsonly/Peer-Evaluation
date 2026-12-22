@@ -140,6 +140,12 @@ function dispatchApi_(request) {
     case "admin.results.cycle":
       requireAdmin_(request.accessToken);
       return { success: true, data: calculateCycleResults_(String(request.cycleId || "").trim()) };
+    case "admin.results.all":
+      requireAdmin_(request.accessToken);
+      return {
+        success: true,
+        data: calculateCycleResultsForCycles_(request.cycleIds)
+      };
     default:
       throw apiException_("NOT_FOUND", "Unknown API action.");
   }
@@ -603,6 +609,14 @@ function getStudentEvaluationDashboard_(student) {
     }
     statusByTarget[targetId] = String(evaluation.STATUS || "DRAFT").toUpperCase();
   });
+  const questions = listCycleQuestionsForStudent_(cycle["CYCLE ID"], student);
+  const drafts = members.map(function(member) {
+    return getEvaluationForStudent_(
+      String(cycle["CYCLE ID"]),
+      member.studentId,
+      student
+    );
+  });
   return {
     cycle: {
       id: String(cycle["CYCLE ID"]),
@@ -617,7 +631,9 @@ function getStudentEvaluationDashboard_(student) {
         targetId: member.studentId,
         status: statusByTarget[member.studentId] || "NOT_STARTED"
       };
-    })
+    }),
+    questions: questions,
+    drafts: drafts
   };
 }
 
@@ -1068,6 +1084,8 @@ function calculateCycleResults_(cycleId) {
       submittedIds[String(rating["EVALUATION ID"])] &&
       String(rating["CYCLE ID"]) === cycleId;
   });
+  const peerRatingsByTarget = {};
+  const peerRatingsByTargetCategory = {};
   ratings.forEach(function(rating) {
     const evaluation = submittedById[String(rating["EVALUATION ID"])];
     const cycleQuestionId = String(rating["CYCLE QUESTION ID"] || "");
@@ -1080,6 +1098,17 @@ function calculateCycleResults_(cycleId) {
         "A submitted rating has a missing or inconsistent cycle-question reference."
       );
     }
+    const targetId = String(evaluation["TARGET ID"]);
+    const evaluatorId = String(evaluation["EVALUATOR ID"]);
+    if (evaluatorId === targetId) return;
+    peerRatingsByTarget[targetId] = peerRatingsByTarget[targetId] || [];
+    peerRatingsByTarget[targetId].push(rating);
+    const category = String(ratingCategoryById[cycleQuestionId] || "");
+    peerRatingsByTargetCategory[targetId] =
+      peerRatingsByTargetCategory[targetId] || {};
+    peerRatingsByTargetCategory[targetId][category] =
+      peerRatingsByTargetCategory[targetId][category] || [];
+    peerRatingsByTargetCategory[targetId][category].push(rating);
   });
   const students = getAllRecords_("Students").filter(function(student) {
     return canonicalSubject_(student.COURSE) === canonicalSubject_(cycle.COURSE);
@@ -1089,12 +1118,12 @@ function calculateCycleResults_(cycleId) {
     if (categories.indexOf(String(question.CATEGORY)) === -1) categories.push(String(question.CATEGORY));
   });
   const studentResults = students.map(function(student) {
+    const studentId = String(student["STUDENT ID"] || "");
+    const targetRatings = peerRatingsByTarget[studentId] || [];
+    const targetRatingsByCategory =
+      peerRatingsByTargetCategory[studentId] || {};
     const categoryResults = categories.map(function(category) {
-      const studentRatings = ratings.filter(function(rating) {
-        return String(rating["TARGET ID"]) === String(student["STUDENT ID"]) &&
-          String(ratingCategoryById[String(rating["CYCLE QUESTION ID"])]) === category &&
-          String(rating["EVALUATOR ID"]) !== String(student["STUDENT ID"]);
-      });
+      const studentRatings = targetRatingsByCategory[category] || [];
       const values = studentRatings.map(function(rating) { return Number(rating.ANSWER); })
         .filter(function(value) { return isFinite(value); });
       const raters = {};
@@ -1111,17 +1140,13 @@ function calculateCycleResults_(cycleId) {
         raterCount: Object.keys(raters).length
       };
     });
-    const allPeerValues = ratings.filter(function(rating) {
-      return String(rating["TARGET ID"]) === String(student["STUDENT ID"]) &&
-        String(rating["EVALUATOR ID"]) !== String(student["STUDENT ID"]);
-    }).map(function(rating) { return Number(rating.ANSWER); })
+    const allPeerValues = targetRatings.map(function(rating) {
+      return Number(rating.ANSWER);
+    })
       .filter(function(value) { return isFinite(value); });
     const allRaters = {};
-    ratings.forEach(function(rating) {
-      if (String(rating["TARGET ID"]) === String(student["STUDENT ID"]) &&
-          String(rating["EVALUATOR ID"]) !== String(student["STUDENT ID"])) {
-        allRaters[String(rating["EVALUATOR ID"])] = true;
-      }
+    targetRatings.forEach(function(rating) {
+      allRaters[String(rating["EVALUATOR ID"])] = true;
     });
     return {
       studentId: String(student["STUDENT ID"] || ""),
@@ -1143,6 +1168,15 @@ function calculateCycleResults_(cycleId) {
     submittedEvaluationCount: submitted.length,
     students: studentResults
   };
+}
+
+function calculateCycleResultsForCycles_(cycleIds) {
+  if (!Array.isArray(cycleIds) || cycleIds.length === 0) {
+    throw apiException_("VALIDATION", "At least one cycle ID is required.");
+  }
+  return cycleIds.map(function(cycleId) {
+    return calculateCycleResults_(String(cycleId || "").trim());
+  });
 }
 
 function roundResult_(value) {
@@ -1317,6 +1351,7 @@ function deleteRowsWhere_(sheetName, predicate) {
   rows.forEach(function(rowNumber) {
     sheet.deleteRow(rowNumber);
   });
+  clearRecordCache_(sheetName);
 }
 
 function requireAdmin_(accessToken) {

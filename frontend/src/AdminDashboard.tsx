@@ -3,7 +3,7 @@ import {
 	type CategoryId,
 	createEvaluationPeriod,
 	type EvaluationPeriod,
-	getCycleResults,
+	getCycleResultsForCycles,
 	listAdminGroups,
 	listEvaluationPeriods,
 	type Subject,
@@ -139,7 +139,12 @@ export default function AdminDashboard({
 		setResultsLoading(true);
 		setLoadError("");
 
-		listAdminGroups()
+		const groupsRequest = listAdminGroups();
+		const resultsRequest = getCycleResultsForCycles(
+			periods.map((cycle) => cycle.id),
+		);
+
+		groupsRequest
 			.then((groupRows) => {
 				if (cancelled) return;
 				const groupsWithoutResults = groupRows.map((group) => ({
@@ -162,50 +167,6 @@ export default function AdminDashboard({
 						? current
 						: null,
 				);
-
-				return Promise.all(
-					periods.map(async (cycle) => {
-						try {
-							const results = await getCycleResults(cycle.id);
-							if (cancelled) return;
-							const resultsByStudentId = new Map(
-								results.students.map((student) => [student.studentId, student]),
-							);
-							setGroups((currentGroups) =>
-								currentGroups.map((group) => ({
-									...group,
-									members: group.members.map((member) => {
-										const result = resultsByStudentId.get(member.id);
-										if (!result || result.groupCode !== group.id) return member;
-										return {
-											...member,
-											ratings: [
-												...member.ratings,
-												...result.categories.map((rating) => ({
-													period: cycle.name,
-													subject: cycle.subject,
-													category: rating.category,
-													selfAverage: rating.selfRating,
-													groupmateAverage: rating.categoryAverage,
-													groupmateScores: [],
-													raterCount: rating.raterCount,
-												})),
-											],
-										};
-									}),
-								})),
-							);
-						} catch (error) {
-							if (!cancelled) {
-								setLoadError(
-									error instanceof Error
-										? error.message
-										: `Could not load results for ${cycle.name}.`,
-								);
-							}
-						}
-					}),
-				);
 			})
 			.catch((error: unknown) => {
 				if (!cancelled) {
@@ -215,7 +176,54 @@ export default function AdminDashboard({
 							: "Could not load student groups.",
 					);
 					setGroups([]);
-					setGroupsLoading(false);
+				}
+			})
+			.finally(() => {
+				if (!cancelled) setGroupsLoading(false);
+			});
+
+		resultsRequest
+			.then((allResults) => {
+				if (cancelled) return;
+				allResults.forEach((results, index) => {
+					const cycle = periods[index];
+					if (!cycle || cancelled) return;
+					const resultsByStudentId = new Map(
+						results.students.map((student) => [student.studentId, student]),
+					);
+					setGroups((currentGroups) =>
+						currentGroups.map((group) => ({
+							...group,
+							members: group.members.map((member) => {
+								const result = resultsByStudentId.get(member.id);
+								if (!result || result.groupCode !== group.id) return member;
+								return {
+									...member,
+									ratings: [
+										...member.ratings,
+										...result.categories.map((rating) => ({
+											period: cycle.name,
+											subject: cycle.subject,
+											category: rating.category,
+											selfAverage: rating.selfRating,
+											groupmateAverage: rating.categoryAverage,
+											groupmateScores: [],
+											raterCount: rating.raterCount,
+										})),
+									],
+								};
+							}),
+						})),
+					);
+				});
+			})
+			.catch((error: unknown) => {
+				if (!cancelled) {
+					setLoadError(
+						error instanceof Error
+							? error.message
+							: "Could not load evaluation results.",
+					);
 				}
 			})
 			.finally(() => {
