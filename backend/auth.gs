@@ -1,6 +1,7 @@
 const PEERTRACK_PASSWORD_ITERATIONS_ = 600000;
 const PEERTRACK_SESSION_HOURS_ = 8;
 const PEERTRACK_TEMPORARY_PIN_MINUTES_ = 30;
+const PEERTRACK_FRONTEND_URL_ = "https://peerevaluation-two.vercel.app/";
 const PEERTRACK_SHA256_INITIAL_ = [
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
@@ -128,6 +129,16 @@ function sendTemporaryPinEmail_(recipient, studentName, pin) {
   const greetingName = [firstName, lastName].filter(Boolean).join(" ");
   const escapedName = escapeHtml_(greetingName);
   const escapedPin = escapeHtml_(pin);
+  const frontendUrl = escapeHtml_(
+    PropertiesService.getScriptProperties().getProperty("PEERTRACK_FRONTEND_URL") ||
+    PEERTRACK_FRONTEND_URL_
+  );
+  const wilLogoBase64 = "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";
+  const wilLogoBlob = Utilities.newBlob(
+    Utilities.base64Decode(wilLogoBase64),
+    "image/png",
+    "WILLogo.png"
+  );
   const plainText = [
     "Peer Evaluation",
     "WILDCAT INNOVATION LABS",
@@ -141,6 +152,8 @@ function sendTemporaryPinEmail_(recipient, studentName, pin) {
     "Your PIN: " + pin,
     "This temporary PIN expires in 30 minutes.",
     "",
+    "Sign in with your PIN: " + frontendUrl,
+    "",
     "This is an automated security email. If you did not register for a Peer Evaluation account, please ignore this email.",
     "",
     "© 2027 Peer Evaluation CIT-U. All Rights Reserved."
@@ -148,8 +161,13 @@ function sendTemporaryPinEmail_(recipient, studentName, pin) {
   const htmlBody = '<div style="margin:0;padding:32px 12px;background:#f4f3ef;font-family:Arial,sans-serif;color:#20242a;">' +
     '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e5e2d9;">' +
     '<tr><td style="padding:28px 32px 22px;background:#f4cf4b;">' +
-    '<div style="font-size:12px;font-weight:700;letter-spacing:2px;">Peer Evaluation</div>' +
-    '<div style="margin-top:8px;font-size:13px;font-weight:600;">CEBU INSTITUTE OF TECHNOLOGY - UNIVERSITY</div>' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;"><tr>' +
+    '<td style="vertical-align:middle;"><div style="font-size:12px;font-weight:700;letter-spacing:2px;">Peer Evaluation</div>' +
+    '<div style="margin-top:8px;font-size:13px;font-weight:600;">WILDCAT INNOVATION LABS</div></td>' +
+    '<td style="width:72px;vertical-align:middle;text-align:right;">' +
+    '<img src="cid:WILLogo" width="72" height="72" alt="WILDCAT INNOVATION LABS" ' +
+    'style="display:block;width:72px;height:72px;border:0;margin-left:auto;"></td>' +
+    '</tr></table>' +
     '</td></tr><tr><td style="padding:32px;">' +
     '<h1 style="margin:0 0 20px;font-size:22px;line-height:1.35;">Hello ' + escapedName + ',</h1>' +
     '<p style="margin:0 0 16px;font-size:15px;line-height:1.6;">Thank you for registering for Peer Evaluation! Your account has been created successfully.</p>' +
@@ -158,6 +176,9 @@ function sendTemporaryPinEmail_(recipient, studentName, pin) {
     '<div style="font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#555;">Your PIN</div>' +
     '<div style="margin-top:8px;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:6px;color:#20242a;">' + escapedPin + '</div>' +
     '<div style="margin-top:10px;font-size:12px;color:#666;">This temporary PIN expires in 30 minutes.</div>' +
+    '<div style="margin-top:18px;"><a href="' + frontendUrl + '" target="_blank" ' +
+    'style="display:inline-block;padding:12px 18px;background:#f4cf4b;border:1px solid #d8b62f;' +
+    'color:#20242a;font-size:13px;font-weight:700;text-decoration:none;">Sign in with your PIN</a></div>' +
     '</div><p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#555;">This is an automated security email. If you did not register for a Peer Evaluation account, please ignore this email.</p>' +
     '</td></tr><tr><td style="padding:18px 32px;border-top:1px solid #e5e2d9;font-size:11px;line-height:1.5;color:#777;">© 2027 Peer Evaluation CIT-U. All Rights Reserved.</td></tr>' +
     '</table></div>';
@@ -172,7 +193,8 @@ function sendTemporaryPinEmail_(recipient, studentName, pin) {
       to: recipient,
       subject: "Your Peer Evaluation account PIN",
       body: plainText,
-      htmlBody: htmlBody
+      htmlBody: htmlBody,
+      inlineImages: { WILLogo: wilLogoBlob }
     });
   } catch (error) {
     Logger.log(JSON.stringify({

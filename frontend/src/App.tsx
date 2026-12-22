@@ -261,6 +261,7 @@ export default function App() {
 	);
 	const [loginPassword, setLoginPassword] = useState("");
 	const [loginError, setLoginError] = useState("");
+	const [loginSubmitting, setLoginSubmitting] = useState(false);
 	const [passwordShake, setPasswordShake] = useState(false);
 	const [showPassword, setShowPassword] = useState(false);
 	const [mustChangePassword, setMustChangePassword] = useState(false);
@@ -274,6 +275,7 @@ export default function App() {
 	const [registerEmail, setRegisterEmail] = useState("");
 	const [registerStudentId, setRegisterStudentId] = useState("");
 	const [registerError, setRegisterError] = useState("");
+	const [registerSubmitting, setRegisterSubmitting] = useState(false);
 	const [selectedId, setSelectedId] = useState("");
 	const [teammates, setTeammates] = useState<{ id: string; name: string }[]>(
 		[],
@@ -782,6 +784,7 @@ export default function App() {
 
 	async function handleLogin(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
+		setLoginSubmitting(true);
 		try {
 			const result =
 				loginAudience === "faculty"
@@ -815,11 +818,14 @@ export default function App() {
 				error instanceof Error ? error.message : "Could not sign in.",
 			);
 			setPasswordShake(true);
+		} finally {
+			setLoginSubmitting(false);
 		}
 	}
 
 	async function handleRegister(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
+		setRegisterSubmitting(true);
 		try {
 			const result = await registerStudent({
 				email: registerEmail,
@@ -832,6 +838,8 @@ export default function App() {
 			setRegisterError(
 				error instanceof Error ? error.message : "Could not register.",
 			);
+		} finally {
+			setRegisterSubmitting(false);
 		}
 	}
 
@@ -1266,7 +1274,7 @@ export default function App() {
 							{mustChangePassword ? (
 								<form className="form-stack" onSubmit={handlePasswordChange}>
 									<p className="field-help">
-										Your temporary PIN is for first access only. Choose a new
+										Your temporary password is for first access only. Choose a new
 										password of at least 8 characters to continue.
 									</p>
 									<label className="field-label">
@@ -1444,8 +1452,14 @@ export default function App() {
 											{loginError}
 										</p>
 									)}
-									<button className="button primary full-width" type="submit">
-										Sign in
+									<button
+										aria-busy={loginSubmitting}
+										aria-live="polite"
+										className="button primary full-width"
+										disabled={loginSubmitting}
+										type="submit"
+									>
+										{loginSubmitting ? "Signing you in…" : "Sign in"}
 									</button>
 								</form>
 							) : (
@@ -1491,8 +1505,16 @@ export default function App() {
 											{notice}
 										</p>
 									)}
-									<button className="button primary full-width" type="submit">
-										Create account
+									<button
+										aria-busy={registerSubmitting}
+										aria-live="polite"
+										className="button primary full-width"
+										disabled={registerSubmitting}
+										type="submit"
+									>
+										{registerSubmitting
+											? "Creating account…"
+											: "Create account"}
 									</button>
 								</form>
 							)}

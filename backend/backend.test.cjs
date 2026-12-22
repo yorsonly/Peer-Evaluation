@@ -85,6 +85,8 @@ function createHarness(initialTabs = {}) {
 		},
 		Utilities: {
 			getUuid: () => `uuid-${++uuid}`,
+			base64Decode: (base64) => Buffer.from(base64, "base64"),
+			newBlob: (bytes, contentType, name) => ({ bytes, contentType, name }),
 		},
 		HtmlService: {
 			createHtmlOutput(html) {
@@ -306,9 +308,21 @@ test("registration checks email and Student ID, emails a temporary PIN, and requ
 	assert.match(harness.emailCalls[0].body, /Hello Maya Chen,/);
 	assert.match(harness.emailCalls[0].body, /Your PIN: 12345678/);
 	assert.match(harness.emailCalls[0].body, /expires in 30 minutes/);
+	assert.match(
+		harness.emailCalls[0].body,
+		/https:\/\/peerevaluation-two\.vercel\.app\//,
+	);
 	assert.match(harness.emailCalls[0].htmlBody, /Your PIN/);
 	assert.match(harness.emailCalls[0].htmlBody, /12345678/);
-	assert.doesNotMatch(harness.emailCalls[0].body, /https?:\/\/|token=/);
+	assert.match(
+		harness.emailCalls[0].htmlBody,
+		/href="https:\/\/peerevaluation-two\.vercel\.app\/"/,
+	);
+	assert.match(harness.emailCalls[0].htmlBody, /Sign in with your PIN/);
+	assert.match(harness.emailCalls[0].htmlBody, /src="cid:WILLogo"/);
+	assert.equal(harness.emailCalls[0].inlineImages.WILLogo.name, "WILLogo.png");
+	assert.match(harness.emailCalls[0].htmlBody, /<td style="width:72px;vertical-align:middle;text-align:right;">/);
+	assert.doesNotMatch(harness.emailCalls[0].body, /token=/);
 
 	const student = harness.context.findRecord_("Students", "STUDENT ID", "S1", true);
 	assert.equal(student.EMAIL, "maya@cit.edu");

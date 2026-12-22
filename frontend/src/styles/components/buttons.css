@@ -32,3 +32,17 @@
 	background: var(--ink);
 	color: #fff;
 }
+
+.button.primary:disabled {
+	border-color: #bbb8ad;
+	background: #d7d4c8;
+	color: #68655d;
+	cursor: wait;
+	opacity: 0.72;
+}
+
+.button.primary:disabled:hover {
+	border-color: #bbb8ad;
+	background: #d7d4c8;
+	color: #68655d;
+}

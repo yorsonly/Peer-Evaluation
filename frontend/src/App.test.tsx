@@ -246,6 +246,44 @@ it("signs in faculty by Faculty ID and routes ADMIN accounts to the admin worksp
 	expect(api.loginStudent).not.toHaveBeenCalled();
 });
 
+it("shows a disabled signing-in state while student login is pending", async () => {
+	const pendingLogin = deferred<Awaited<ReturnType<typeof api.loginStudent>>>();
+	api.loginStudent.mockReturnValueOnce(pendingLogin.promise);
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter initialEntries={["/"]}>
+			<App />
+		</MemoryRouter>,
+	);
+
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Password"), "12345678");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+	const signingInButton = screen.getByRole("button", {
+		name: "Signing you in…",
+	});
+	expect(signingInButton).toBeDisabled();
+	expect(signingInButton).toHaveAttribute("aria-busy", "true");
+
+	await act(async () => {
+		pendingLogin.resolve({
+			accessToken: "token",
+			expiresAt: "2030-01-01T00:00:00Z",
+			student: {
+				studentId: "student-1",
+				name: "Maya Chen",
+				email: "maya@cit.edu",
+				subject: "Capstone 1",
+				section: "A",
+				teamCode: "TEAM-1",
+				role: "STUDENT",
+			},
+			mustChangePassword: false,
+		});
+	});
+});
+
 it("requires a new password after the temporary PIN is used", async () => {
 	api.loginStudent.mockResolvedValueOnce({
 		accessToken: "token",
