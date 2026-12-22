@@ -406,13 +406,6 @@ export default function AdminDashboard({
 					Manage evaluation windows and review results by group and student.
 				</p>
 
-				<div className="admin-preview-notice">
-					<strong>Live data mode</strong>
-					<span>
-						Data is loaded through the PeerTrack API proxy. Changes require an
-						authenticated administrator.
-					</span>
-				</div>
 				{(periodsLoading || groupsLoading || resultsLoading) && (
 					<span
 						aria-label="Loading administrator data"
