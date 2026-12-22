@@ -245,12 +245,10 @@ export async function changeStudentPassword(input: {
 }
 
 export async function logoutStudent(): Promise<void> {
-	if (!accessToken) return;
-	try {
-		await post("auth.logout", { accessToken: requireAccessToken() });
-	} finally {
-		clearSession();
-	}
+	const token = accessToken;
+	clearSession();
+	if (!token) return;
+	await post("auth.logout", { accessToken: token });
 }
 
 export function hasAccessToken(): boolean {

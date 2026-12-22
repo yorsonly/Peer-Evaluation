@@ -862,12 +862,8 @@ export default function App() {
 		}
 	}
 
-	async function signOut() {
-		try {
-			await logoutStudent();
-		} catch {
-			clearSession();
-		}
+	function signOut() {
+		void logoutStudent().catch(() => clearSession());
 		loadedStudentDataKeyRef.current = null;
 		loadedEvaluationIdsRef.current = new Set();
 		evaluationGuidelinesAcknowledgedRef.current = false;

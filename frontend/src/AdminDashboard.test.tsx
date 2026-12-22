@@ -241,6 +241,8 @@ it("shows periods, groups, and ratings as each response arrives", async () => {
 	const user = userEvent.setup();
 	render(<AdminDashboard />);
 	expect(await screen.findByText("Midterms")).toBeInTheDocument();
+	expect(api.listAdminGroups).not.toHaveBeenCalled();
+	expect(api.getCycleResults).not.toHaveBeenCalled();
 
 	await user.click(
 		screen.getByRole("button", { name: "Group & student results" }),

@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
 	type CategoryId,
-	type CycleResults,
 	createEvaluationPeriod,
 	type EvaluationPeriod,
 	getCycleResults,
@@ -69,8 +68,8 @@ export default function AdminDashboard({
 	const [periods, setPeriods] = useState<EvaluationPeriod[]>([]);
 	const [groups, setGroups] = useState<StudentGroup[]>([]);
 	const [periodsLoading, setPeriodsLoading] = useState(true);
-	const [groupsLoading, setGroupsLoading] = useState(true);
-	const [resultsLoading, setResultsLoading] = useState(true);
+	const [groupsLoading, setGroupsLoading] = useState(false);
+	const [resultsLoading, setResultsLoading] = useState(false);
 	const [periodMutation, setPeriodMutation] = useState<
 		"create" | "status" | "archive" | null
 	>(null);
@@ -108,79 +107,12 @@ export default function AdminDashboard({
 	useEffect(() => {
 		let cancelled = false;
 		setPeriodsLoading(true);
-		setGroupsLoading(true);
-		setResultsLoading(true);
 		setLoadError("");
-		let groupsAreReady = false;
-		const bufferedResults: {
-			cycle: EvaluationPeriod;
-			results: CycleResults;
-		}[] = [];
-
-		const applyCycleResults = (
-			cycle: EvaluationPeriod,
-			results: CycleResults,
-		) => {
-			if (cancelled) return;
-			setGroups((currentGroups) =>
-				currentGroups.map((group) => ({
-					...group,
-					members: group.members.map((member) => {
-						const result = results.students.find(
-							(student) =>
-								student.groupCode === group.id &&
-								student.studentId === member.id,
-						);
-						if (!result) return member;
-						return {
-							...member,
-							ratings: [
-								...member.ratings,
-								...result.categories.map((rating) => ({
-									period: cycle.name,
-									subject: cycle.subject,
-									category: rating.category,
-									selfAverage: rating.selfRating,
-									groupmateAverage: rating.categoryAverage,
-									groupmateScores: [],
-									raterCount: rating.raterCount,
-								})),
-							],
-						};
-					}),
-				})),
-			);
-		};
-
-		const periodsRequest = listEvaluationPeriods()
+		listEvaluationPeriods()
 			.then((cycleRows) => {
-				if (!cancelled) {
-					setPeriods(cycleRows);
-					setPeriodsLoading(false);
-				}
-				void Promise.all(
-					cycleRows.map(async (cycle) => {
-						try {
-							const results = await getCycleResults(cycle.id);
-							if (cancelled) return;
-							if (!groupsAreReady) {
-								bufferedResults.push({ cycle, results });
-								return;
-							}
-							applyCycleResults(cycle, results);
-						} catch (error) {
-							if (cancelled) return;
-							setLoadError(
-								error instanceof Error
-									? error.message
-									: `Could not load results for ${cycle.name}.`,
-							);
-						}
-					}),
-				).finally(() => {
-					if (!cancelled) setResultsLoading(false);
-				});
-				return cycleRows;
+				if (cancelled) return;
+				setPeriods(cycleRows);
+				setPeriodsLoading(false);
 			})
 			.catch((error: unknown) => {
 				if (!cancelled) {
@@ -191,12 +123,25 @@ export default function AdminDashboard({
 					);
 					setPeriods([]);
 					setPeriodsLoading(false);
-					setResultsLoading(false);
 				}
-				return null;
 			});
-		const groupsRequest = listAdminGroups()
+
+		return () => {
+			cancelled = true;
+		};
+	}, [refreshKey]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey reloads results after period mutations.
+	useEffect(() => {
+		if (view !== "results" || periodsLoading) return;
+		let cancelled = false;
+		setGroupsLoading(true);
+		setResultsLoading(true);
+		setLoadError("");
+
+		listAdminGroups()
 			.then((groupRows) => {
+				if (cancelled) return;
 				const groupsWithoutResults = groupRows.map((group) => ({
 					id: group.id,
 					name: group.name,
@@ -209,22 +154,58 @@ export default function AdminDashboard({
 						ratings: [] as RatingSummary[],
 					})),
 				}));
-				if (!cancelled) {
-					setGroups(groupsWithoutResults);
-					groupsAreReady = true;
-					setGroupsLoading(false);
-					setSelectedGroupId((current) =>
-						current &&
-						groupsWithoutResults.some((group) => group.id === current)
-							? current
-							: null,
-					);
-					bufferedResults.forEach(({ cycle, results }) => {
-						applyCycleResults(cycle, results);
-					});
-					bufferedResults.length = 0;
-				}
-				return groupsWithoutResults;
+				setGroups(groupsWithoutResults);
+				setGroupsLoading(false);
+				setSelectedGroupId((current) =>
+					current &&
+					groupsWithoutResults.some((group) => group.id === current)
+						? current
+						: null,
+				);
+
+				return Promise.all(
+					periods.map(async (cycle) => {
+						try {
+							const results = await getCycleResults(cycle.id);
+							if (cancelled) return;
+							const resultsByStudentId = new Map(
+								results.students.map((student) => [student.studentId, student]),
+							);
+							setGroups((currentGroups) =>
+								currentGroups.map((group) => ({
+									...group,
+									members: group.members.map((member) => {
+										const result = resultsByStudentId.get(member.id);
+										if (!result || result.groupCode !== group.id) return member;
+										return {
+											...member,
+											ratings: [
+												...member.ratings,
+												...result.categories.map((rating) => ({
+													period: cycle.name,
+													subject: cycle.subject,
+													category: rating.category,
+													selfAverage: rating.selfRating,
+													groupmateAverage: rating.categoryAverage,
+													groupmateScores: [],
+													raterCount: rating.raterCount,
+												})),
+											],
+										};
+									}),
+								})),
+							);
+						} catch (error) {
+							if (!cancelled) {
+								setLoadError(
+									error instanceof Error
+										? error.message
+										: `Could not load results for ${cycle.name}.`,
+								);
+							}
+						}
+					}),
+				);
 			})
 			.catch((error: unknown) => {
 				if (!cancelled) {
@@ -234,18 +215,17 @@ export default function AdminDashboard({
 							: "Could not load student groups.",
 					);
 					setGroups([]);
-					groupsAreReady = true;
 					setGroupsLoading(false);
-					bufferedResults.length = 0;
 				}
-				return null;
+			})
+			.finally(() => {
+				if (!cancelled) setResultsLoading(false);
 			});
 
-		void Promise.all([periodsRequest, groupsRequest]);
 		return () => {
 			cancelled = true;
 		};
-	}, [refreshKey]);
+	}, [periods, periodsLoading, refreshKey, view]);
 
 	useEffect(() => {
 		const dialog = createDialogRef.current;

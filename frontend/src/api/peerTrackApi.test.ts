@@ -149,6 +149,58 @@ it("authenticates faculty through the Faculty ID endpoint and stores its session
 	expect(storage.get("peertrack.accessToken")).toBe("faculty-session");
 });
 
+it("clears the local session before waiting for server-side logout", async () => {
+	const storage = new Map<string, string>();
+	vi.stubGlobal("sessionStorage", {
+		getItem: (key: string) => storage.get(key) ?? null,
+		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key),
+	});
+	let finishLogout!: (response: Response) => void;
+	const logoutResponse = new Promise<Response>((resolve) => {
+		finishLogout = resolve;
+	});
+	const fetchMock = vi
+		.fn()
+		.mockResolvedValueOnce(
+			new Response(
+				JSON.stringify({
+					success: true,
+					data: {
+						accessToken: "faculty-session",
+						expiresAt: "2030-01-01T00:00:00.000Z",
+						student: {
+							studentId: "FACULTY:216",
+							name: "Ralph Laviste",
+							email: "",
+							subject: "",
+							section: "",
+							teamCode: "",
+							role: "ADMIN",
+						},
+					},
+				}),
+				{ status: 200 },
+			),
+		)
+		.mockReturnValueOnce(logoutResponse);
+	vi.stubGlobal("fetch", fetchMock);
+	const api = await import("./peerTrackApi");
+
+	await api.loginFaculty({ facultyId: "216", password: "example-pass" });
+	const logout = api.logoutStudent();
+
+	expect(api.hasAccessToken()).toBe(false);
+	expect(storage.has("peertrack.accessToken")).toBe(false);
+
+	finishLogout(
+		new Response(JSON.stringify({ success: true, data: { message: "Signed out." } }), {
+			status: 200,
+		}),
+	);
+	await logout;
+});
+
 it("surfaces API validation errors", async () => {
 	vi.stubGlobal(
 		"fetch",
