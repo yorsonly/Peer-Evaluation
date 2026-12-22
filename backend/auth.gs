@@ -435,6 +435,7 @@ function loginStudent_(request) {
 function changeStudentPassword_(request) {
   requireAuthenticationEnabled_();
   const session = findActiveSession_(request.accessToken);
+  const currentPassword = String(request.currentPassword || "");
   const newPassword = String(request.newPassword || "");
   validatePassword_(newPassword);
   const student = findRecord_("Students", "STUDENT ID", session["STUDENT ID"], true);
@@ -446,10 +447,15 @@ function changeStudentPassword_(request) {
   const mustChangePassword =
     student["PASSWORD CHANGE REQUIRED"] === true ||
     String(student["PASSWORD CHANGE REQUIRED"]).toLowerCase() === "true";
-  if (!mustChangePassword) {
-    throw apiException_("INVALID_REQUEST", "No initial password change is required.");
-  }
   const currentPasswordHash = String(student["PASSWORD HASH"] || "");
+  if (!mustChangePassword) {
+    if (!currentPassword) {
+      throw apiException_("VALIDATION", "Your current password is required.");
+    }
+    if (!verifyPassword_(currentPassword, currentPasswordHash)) {
+      throw apiException_("VALIDATION", "Your current password is incorrect.");
+    }
+  }
   if (verifyPassword_(newPassword, currentPasswordHash)) {
     throw apiException_(
       "VALIDATION",
@@ -469,17 +475,21 @@ function changeStudentPassword_(request) {
         !currentStudent["EMAIL VERIFIED AT"]) {
       throw apiException_("UNAUTHORIZED", "The session is no longer valid.");
     }
-    const stillRequiresPasswordChange =
+    const currentStudentRequiresPasswordChange =
       currentStudent["PASSWORD CHANGE REQUIRED"] === true ||
       String(currentStudent["PASSWORD CHANGE REQUIRED"]).toLowerCase() === "true";
-    if (!stillRequiresPasswordChange) {
-      throw apiException_("INVALID_REQUEST", "No initial password change is required.");
+    if (currentStudentRequiresPasswordChange !== mustChangePassword) {
+      throw apiException_("INVALID_REQUEST", "Your password status changed. Sign in again.");
     }
     if (String(currentStudent["PASSWORD HASH"] || "") !== currentPasswordHash) {
       throw apiException_(
         "INVALID_REQUEST",
         "Your temporary PIN was replaced. Sign in with the latest PIN."
       );
+    }
+    if (!mustChangePassword &&
+        !verifyPassword_(currentPassword, currentPasswordHash)) {
+      throw apiException_("VALIDATION", "Your current password is incorrect.");
     }
     updateRecord_("Students", currentStudent._rowNumber, {
       "PASSWORD HASH": passwordHash,

@@ -284,6 +284,59 @@ it("shows a disabled signing-in state while student login is pending", async () 
 	});
 });
 
+it("shows a pending profile password modal and disables update while saving", async () => {
+	const pendingChange = deferred<
+		Awaited<ReturnType<typeof api.changeStudentPassword>>
+	>();
+	api.changeStudentPassword.mockReturnValueOnce(pendingChange.promise);
+	const user = userEvent.setup();
+	render(
+		<MemoryRouter initialEntries={["/"]}>
+			<App />
+		</MemoryRouter>,
+	);
+
+	await user.type(screen.getByLabelText("Institutional email"), "maya@cit.edu");
+	await user.type(screen.getByLabelText("Password"), "old-password");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+	await user.click(
+		await screen.findByRole("button", { name: "Open profile for Maya Chen" }),
+	);
+	await user.click(
+		screen.getByRole("button", { name: "Change password" }),
+	);
+
+	await user.type(screen.getByLabelText("Current password"), "old-password");
+	await user.type(screen.getByLabelText("New password"), "new-password");
+	await user.type(
+		screen.getByLabelText("Confirm new password"),
+		"new-password",
+	);
+	await user.click(screen.getByRole("button", { name: "Update password" }));
+
+	const updatingButton = screen.getByRole("button", {
+		name: "Updating password…",
+	});
+	expect(updatingButton).toBeDisabled();
+	expect(updatingButton).toHaveAttribute("aria-busy", "true");
+	expect(api.changeStudentPassword).toHaveBeenCalledWith({
+		currentPassword: "old-password",
+		newPassword: "new-password",
+	});
+
+	await act(async () => {
+		pendingChange.resolve({
+			studentId: "student-1",
+			name: "Maya Chen",
+			email: "maya@cit.edu",
+			subject: "Capstone 1",
+			section: "A",
+			teamCode: "TEAM-1",
+			role: "STUDENT",
+		});
+	});
+});
+
 it("requires a new password after the temporary PIN is used", async () => {
 	api.loginStudent.mockResolvedValueOnce({
 		accessToken: "token",

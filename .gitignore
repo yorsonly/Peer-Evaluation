@@ -16,3 +16,5 @@ backend/build/
 backend/bin/
 backend/out/
 *.tsbuildinfo
+.vercel
+.env*

@@ -233,6 +233,7 @@ export async function loginFaculty(input: {
 
 export async function changeStudentPassword(input: {
 	newPassword: string;
+	currentPassword?: string;
 }): Promise<StudentProfile> {
 	const result = await post<{ student: StudentProfile }>(
 		"auth.changePassword",

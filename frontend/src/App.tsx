@@ -272,6 +272,14 @@ export default function App() {
 	const [passwordChangeError, setPasswordChangeError] = useState("");
 	const [passwordChangeSubmitting, setPasswordChangeSubmitting] =
 		useState(false);
+	const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+	const [currentPassword, setCurrentPassword] = useState("");
+	const [profileNewPassword, setProfileNewPassword] = useState("");
+	const [profileConfirmPassword, setProfileConfirmPassword] = useState("");
+	const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+	const [profilePasswordError, setProfilePasswordError] = useState("");
+	const [profilePasswordSubmitting, setProfilePasswordSubmitting] =
+		useState(false);
 	const [registerEmail, setRegisterEmail] = useState("");
 	const [registerStudentId, setRegisterStudentId] = useState("");
 	const [registerError, setRegisterError] = useState("");
@@ -313,6 +321,7 @@ export default function App() {
 	const authPanelRef = useRef<HTMLElement | null>(null);
 	const backgroundFieldRef = useRef<HTMLDivElement | null>(null);
 	const evaluationGuidelinesDialogRef = useRef<HTMLDialogElement>(null);
+	const changePasswordDialogRef = useRef<HTMLDialogElement>(null);
 	const loadedStudentDataKeyRef = useRef<string | null>(null);
 	const loadedEvaluationIdsRef = useRef(new Set<string>());
 	const backgroundSizeRef = useRef<BackgroundSize | null>(null);
@@ -539,6 +548,13 @@ export default function App() {
 		if (evaluationGuidelinesOpen && !dialog.open) dialog.showModal();
 		if (!evaluationGuidelinesOpen && dialog.open) dialog.close();
 	}, [evaluationGuidelinesOpen]);
+
+	useEffect(() => {
+		const dialog = changePasswordDialogRef.current;
+		if (!dialog) return;
+		if (changePasswordOpen && !dialog.open) dialog.showModal();
+		if (!changePasswordOpen && dialog.open) dialog.close();
+	}, [changePasswordOpen]);
 
 	// Route changes replace the background field element referenced below.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Route changes require observing the new background field node.
@@ -849,6 +865,7 @@ export default function App() {
 			setPasswordChangeError("Passwords do not match.");
 			return;
 		}
+
 		setPasswordChangeSubmitting(true);
 		try {
 			const student = await changeStudentPassword({ newPassword });
@@ -868,6 +885,47 @@ export default function App() {
 		} finally {
 			setPasswordChangeSubmitting(false);
 		}
+	}
+
+	async function handleProfilePasswordChange(
+		event: FormEvent<HTMLFormElement>,
+	) {
+		event.preventDefault();
+		if (profileNewPassword !== profileConfirmPassword) {
+			setProfilePasswordError("Passwords do not match.");
+			return;
+		}
+		setProfilePasswordSubmitting(true);
+		try {
+			const student = await changeStudentPassword({
+				currentPassword,
+				newPassword: profileNewPassword,
+			});
+			setProfile(student);
+			setProfilePasswordError("");
+			setNotice("Your password was updated successfully.");
+			setChangePasswordOpen(false);
+			setCurrentPassword("");
+			setProfileNewPassword("");
+			setProfileConfirmPassword("");
+		} catch (error) {
+			setProfilePasswordError(
+				error instanceof Error
+					? error.message
+					: "Could not update your password.",
+			);
+		} finally {
+			setProfilePasswordSubmitting(false);
+		}
+	}
+
+	function closeChangePasswordDialog() {
+		if (profilePasswordSubmitting) return;
+		setChangePasswordOpen(false);
+		setProfilePasswordError("");
+		setCurrentPassword("");
+		setProfileNewPassword("");
+		setProfileConfirmPassword("");
 	}
 
 	function signOut() {
@@ -1835,10 +1893,167 @@ export default function App() {
 								<span>Team</span>
 								<strong>{profile.teamCode || "Not assigned"}</strong>
 							</div>
+							<button
+								className="button primary"
+								onClick={() => {
+									setNotice("");
+									setProfilePasswordError("");
+									setChangePasswordOpen(true);
+								}}
+								type="button"
+							>
+								Change password
+							</button>
+							{notice && <p className="success-message">{notice}</p>}
 						</div>
 					</section>
 				</main>
 			)}
+
+			<dialog
+				aria-labelledby="change-password-heading"
+				className="admin-create-dialog password-change-dialog"
+				onCancel={(event) => {
+					event.preventDefault();
+					closeChangePasswordDialog();
+				}}
+				onClose={() => setChangePasswordOpen(false)}
+				ref={changePasswordDialogRef}
+			>
+				<form
+					className="admin-create-dialog-card form-stack"
+					onSubmit={handleProfilePasswordChange}
+				>
+					<div className="admin-dialog-heading">
+						<div>
+							<p className="eyebrow">Account security</p>
+							<h2 id="change-password-heading">Change password</h2>
+						</div>
+						<button
+							aria-label="Close change password dialog"
+							className="admin-dialog-close"
+							disabled={profilePasswordSubmitting}
+							onClick={closeChangePasswordDialog}
+							type="button"
+						>
+							×
+						</button>
+					</div>
+					<label className="field-label">
+						Current password
+						<div className="password-field">
+							<input
+								autoComplete="current-password"
+								className="field-control"
+								onChange={(event) => {
+									setCurrentPassword(event.target.value);
+									setProfilePasswordError("");
+								}}
+								required
+								type={showCurrentPassword ? "text" : "password"}
+								value={currentPassword}
+							/>
+							<button
+								aria-label={
+									showCurrentPassword
+										? "Hide current password"
+										: "Show current password"
+								}
+								className="password-toggle"
+								onClick={() =>
+									setShowCurrentPassword((visible) => !visible)
+								}
+								type="button"
+							>
+								<PasswordVisibilityIcon visible={showCurrentPassword} />
+							</button>
+						</div>
+					</label>
+					<label className="field-label">
+						New password
+						<div className="password-field">
+							<input
+								autoComplete="new-password"
+								className="field-control"
+								minLength={8}
+								onChange={(event) => {
+									setProfileNewPassword(event.target.value);
+									setProfilePasswordError("");
+								}}
+								required
+								type={showNewPassword ? "text" : "password"}
+								value={profileNewPassword}
+							/>
+							<button
+								aria-label={
+									showNewPassword ? "Hide new password" : "Show new password"
+								}
+								className="password-toggle"
+								onClick={() => setShowNewPassword((visible) => !visible)}
+								type="button"
+							>
+								<PasswordVisibilityIcon visible={showNewPassword} />
+							</button>
+						</div>
+					</label>
+					<label className="field-label">
+						Confirm new password
+						<div className="password-field">
+							<input
+								autoComplete="new-password"
+								className="field-control"
+								minLength={8}
+								onChange={(event) => {
+									setProfileConfirmPassword(event.target.value);
+									setProfilePasswordError("");
+								}}
+								required
+								type={showConfirmNewPassword ? "text" : "password"}
+								value={profileConfirmPassword}
+							/>
+							<button
+								aria-label={
+									showConfirmNewPassword
+										? "Hide confirm password"
+										: "Show confirm password"
+								}
+								className="password-toggle"
+								onClick={() =>
+									setShowConfirmNewPassword((visible) => !visible)
+								}
+								type="button"
+							>
+								<PasswordVisibilityIcon visible={showConfirmNewPassword} />
+							</button>
+						</div>
+					</label>
+					{profilePasswordError && (
+						<p className="form-error" role="alert">
+							{profilePasswordError}
+						</p>
+					)}
+					<div className="admin-dialog-actions">
+						<button
+							className="button secondary"
+							disabled={profilePasswordSubmitting}
+							onClick={closeChangePasswordDialog}
+							type="button"
+						>
+							Cancel
+						</button>
+						<button
+							aria-busy={profilePasswordSubmitting}
+							className="button primary"
+							disabled={profilePasswordSubmitting}
+							type="submit"
+						>
+							{profilePasswordSubmitting
+								? "Updating password…"
+								: "Update password"}
+						</button>
+					</div>
+				</form>
+			</dialog>
 
 			{page === "evaluation" && (
 				<main className="workspace">

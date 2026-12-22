@@ -448,6 +448,29 @@ test("temporary PIN login expires and restricts the session until a different pa
 		harness.context.getSessionStudent_(login.data.accessToken).studentId,
 		"S1",
 	);
+
+	assert.throws(
+		() =>
+			harness.context.changeStudentPassword_({
+				accessToken: login.data.accessToken,
+				currentPassword: "wrong-password",
+				newPassword: "another-better-password",
+			}),
+		/Your current password is incorrect/,
+	);
+
+	const profileChanged = harness.context.changeStudentPassword_({
+		accessToken: login.data.accessToken,
+		currentPassword: "a-better-password",
+		newPassword: "another-better-password",
+	});
+	assert.equal(profileChanged.success, true);
+	assert.equal(
+		harness.context.findRecord_("Students", "STUDENT ID", "S1", true)[
+			"PASSWORD HASH"
+		],
+		"hash:another-better-password",
+	);
 });
 
 test("verification links render a branded HTML response instead of raw JSON", () => {
